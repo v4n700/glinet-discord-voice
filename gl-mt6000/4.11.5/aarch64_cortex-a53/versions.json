@@ -2,10 +2,10 @@
   "feed": "https://raw.githubusercontent.com/v4n700/glinet-discord-voice/refs/heads/opkg/gl-mt6000/4.11.5/aarch64_cortex-a53",
   "versions": [
     {
-      "packages_sha256": "97d716407be62e84ccd94e1488b091f0c3b41c51a61bb96c4d2c187d2e5fba83",
-      "provenance_sha256": "2e106c605394eb2238e39ce3cbb174e8eff64760ebd3603fb6615b6d614e6ea6",
-      "url": "https://github.com/v4n700/glinet-discord-voice/releases/download/v0.4.0-1/",
-      "version": "0.4.0-1"
+      "packages_sha256": "958246e8a3a1f1d11841dca5c753a81f94662566bb0b5e9d43940b5142a4a1a2",
+      "provenance_sha256": "4913777617ced11c3f01cc67ccd6970470c82decf6083e10e8c1833da9290bcd",
+      "url": "https://github.com/v4n700/glinet-discord-voice/releases/download/v0.5.0-1/",
+      "version": "0.5.0-1"
     }
   ]
 }
