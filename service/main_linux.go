@@ -119,7 +119,7 @@ func start(cleanup bool) bool {
 		return false
 	}
 	defer lock.Close()
-	fw := firewall{run: execute, dir: runDir, owner: readText(runDir + "/owner")}
+	fw := firewall{run: execute, dir: runDir, owner: readText(runDir + "/owner"), openQueue: openDirectQueue}
 	if fw.recoverFiles() != nil {
 		return false
 	}

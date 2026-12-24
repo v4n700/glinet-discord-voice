@@ -5,6 +5,9 @@ bd4ecdcc36017f09dbe608615accf6588189b2ab5b1d186e90d395b532bebd3a *packages/kmod-
 5a57bd949325c6e60c2cfa1439f471d8f346c405b707cbdb5ef0a6545be7d0c7 *packages/kmod-nf-nat_5.4.238-1_aarch64_cortex-a53.ipk
 5abfff365e15b82cf3ecb55351fe1aadf22b062052d93d8da656e338e7d0f937 *packages/kmod-nf-reject6_5.4.238-1_aarch64_cortex-a53.ipk
 c314d7fcae03cf5f6519df134357d272b47175a20c78b21efa10c93fdf119d4b *packages/kmod-nf-reject_5.4.238-1_aarch64_cortex-a53.ipk
+ba174e5dac54e185ef91d0d2f7452b8e987a19665783f1369836b5e658c5e97d *packages/kmod-nfnetlink-queue_5.4.238-1_aarch64_cortex-a53.ipk
 9cef25c7496f37dc84303da3f338dcfe012f7fd7462e8c041d67c82550abecfc *packages/kmod-nfnetlink_5.4.238-1_aarch64_cortex-a53.ipk
 48d6ef52795dea528c2f15699d113fa3355c698d837392f49d2a6c77f60b5d0a *packages/kmod-nft-core_5.4.238-1_aarch64_cortex-a53.ipk
+320d6829c3a8c491df5ac646e1423a7a5bec3b47dde5be44bf5585bc93643c7f *packages/kmod-nft-nat_5.4.238-1_aarch64_cortex-a53.ipk
+4d5101af3eb45a7a17b64809fb19c731d67a6769bfc1ac37ef1587ce81701e27 *packages/kmod-nft-queue_5.4.238-1_aarch64_cortex-a53.ipk
 1746fddf588b63e5acdad754c62183d569e4a00850b4279b2436acfb53f86e03 *packages/kmod-veth_5.4.238-1_aarch64_cortex-a53.ipk

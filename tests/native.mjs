@@ -21,6 +21,8 @@ try {
         const mac = '02:00:00:00:00:02';
         let config = { enabled:false, autostart:false, allLAN:false, devices:[], revision:0 };
         let protocol = 'awg', iface = 'wgclient1';
+        const profiles = JSON.parse(await readFile('service/profiles.json', 'utf8')).map(p=>p.name);
+        let current = {};
         let fail = false, fault = '', alias = 'Studio PC', clients = [{mac,ip:'192.168.9.2'}];
         const calls = [];
         await page.route('**/*',async route=>{
@@ -42,7 +44,9 @@ try {
                     }
                     if (action === 'apply') {
                         assert.equal(args.revision,config.revision);
-                        assert.deepEqual(Object.keys(args).sort(), ['allLAN','autostart','devices','enabled','revision']);
+                        assert.deepEqual(Object.keys(args).sort(), ['allLAN','autostart','devices','enabled','mode','profile','revision']);
+                        assert.ok(['vpn','direct'].includes(args.mode));
+                        assert.ok(args.profile==='auto' || profiles.includes(args.profile));
                         config = {...args, revision:config.revision+1};
                         if (fault === 'storage') fault = '';
                     } else if (action === 'retry') {
@@ -54,6 +58,10 @@ try {
                     result = {config, clients, iface, protocol,
                         state:config.enabled?(protocol?'active':'waiting'):'off', reason:protocol?'':'multiple', count:config.enabled&&protocol?count:0,
                         counters:{flows:0,candidates:0,discoveries:0,marked:0,sent:0,answers:0,other:0}};
+                    if (config.mode === 'direct') {
+                        Object.assign(result, {iface:'eth1', protocol:'direct', reason:'', state:config.enabled?'active':'off', count:config.enabled?count:0});
+                        if (config.enabled && current.profile) Object.assign(result.counters,{flows:1,candidates:5,discoveries:1,fakes:6,sent:3,answers:2},current);
+                    }
                     if (fault) Object.assign(result, {state:'error', reason:fault, count:0});
                     if (fail) result = {error:'unavailable'};
                 }
@@ -96,7 +104,17 @@ try {
             assert.equal(await view.getByText('Guest',{exact:true}).count(),0);
             const toggles = view.getByRole('switch');
             assert.equal(await toggles.count(),2);
-            const picked = view.getByRole('radio').first(), all = view.getByRole('radio').last();
+            const modes = view.getByRole('radiogroup',{name:locale==='ru'?'Режим':'Mode'}).getByRole('radio');
+            const vpn = modes.first(), direct = modes.last();
+            const profile = view.getByLabel(locale==='ru'?'Голосовой профиль':'Voice profile');
+            const result = view.locator('.dv-profile-result');
+            const auto = locale==='ru'?'Автоподбор (с general.bat)':'Auto (start with general.bat)';
+            assert.equal(await profile.count(),0);
+            const scope = view.getByRole('radiogroup',{name:locale==='ru'?'Устройства':'Devices'}).getByRole('radio');
+            const picked = scope.first(), all = scope.last();
+            // A status from an earlier version did not include a mode.
+            assert.ok(await vpn.isChecked() && !await direct.isChecked());
+            assert.equal(await page.evaluate(()=>window.suite.$refs.page.dirty),false);
             const pc = view.getByRole('checkbox', {name:/Studio PC/});
             const focused = locator => locator.evaluate(el => el === document.activeElement);
             await toggles.nth(1).press('Tab');
@@ -116,7 +134,7 @@ try {
             await view.getByText(locale==='ru'?'Применить':'Apply',{exact:true}).click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===1);
             assert.deepEqual(config.devices,[mac]);
-            assert.ok(config.autostart && !config.enabled);
+            assert.ok(config.autostart && !config.enabled && config.mode==='vpn' && config.profile==='auto');
             await toggles.first().click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===2);
             assert.ok(config.enabled);
@@ -173,6 +191,20 @@ try {
             assert.ok(!await page.evaluate(()=>window.suite.$refs.page.dirty));
             await all.click();
             assert.ok(!config.allLAN && await all.isChecked());
+            await vpn.press('ArrowRight');
+            assert.ok(await focused(direct) && await direct.isChecked());
+            await view.getByText(/После смены режима|Rejoin the voice/).waitFor();
+            await profile.press('Enter');
+            const options = page.locator('.el-select-dropdown__item:visible');
+            await options.first().waitFor();
+            assert.equal(profiles[0],'GENERAL');
+            assert.ok(!profiles.includes('ALT11'));
+            assert.deepEqual(await options.allTextContents(), [auto,'general.bat',...profiles.slice(1)]);
+            await page.keyboard.press('ArrowDown');
+            await page.keyboard.press('ArrowDown');
+            await page.keyboard.press('Enter');
+            await page.waitForFunction(()=>window.suite.$refs.page.form.profile==='GENERAL');
+            await view.getByText(/general\.bat.*ALT11/).waitFor();
             const retry = view.getByRole('button',{name:locale==='ru'?'Повторить':'Retry'});
             for (const reason of ['path','incident']) {
                 fault = reason;
@@ -181,14 +213,17 @@ try {
                 await view.getByText(/Черновик останется|leaves the draft/).waitFor();
                 assert.match(await view.locator('.dv-saved').innerText(),/1$/);
                 if (reason === 'path') {
-                    await view.locator('.gl-toggle-wrapper .show-transition').waitFor({state:'detached'});
+                    await view.locator('.gl-toggle-wrapper .show-transition').first().waitFor({state:'detached'});
                     await view.screenshot({path:'work/ui/retry-'+locale+'-'+width+'.png'});
                 }
                 await retry.click();
                 await retry.waitFor({state:'hidden'});
                 assert.equal(config.revision,2);
                 assert.deepEqual(config.devices,[mac]);
-                assert.ok(!config.allLAN && await all.isChecked());
+                assert.ok(!config.allLAN && await all.isChecked() && config.mode==='vpn' && await direct.isChecked());
+                assert.equal(await profile.inputValue(),'general.bat');
+                assert.equal(config.profile,'auto');
+                await summary.getByText('AmneziaWG',{exact:true}).waitFor();
                 assert.ok(await page.evaluate(()=>window.suite.$refs.page.dirty));
             }
             fault = 'timeout';
@@ -198,9 +233,9 @@ try {
             fault = '';
             await toggles.first().press('Enter');
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===3);
-            assert.ok(!config.enabled && config.autostart && !config.allLAN);
+            assert.ok(!config.enabled && config.autostart && !config.allLAN && config.mode==='vpn' && await vpn.isChecked());
             await all.click();
-            await view.getByText(/При включении|Turning on voice routing/).waitFor();
+            await view.getByText(/При включении|Enabling Discord Voice/).waitFor();
             await view.getByText(locale==='ru'?'Применить':'Apply',{exact:true}).click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===4);
             assert.ok(config.allLAN && !config.devices.length);
@@ -218,10 +253,80 @@ try {
             fail=false;
             await page.evaluate(()=>window.suite.$refs.page.refresh(true));
             await view.getByRole('alert').waitFor({state:'hidden'});
+            const apply = view.getByRole('button',{name:locale==='ru'?'Применить':'Apply'});
+            clients = full.slice(0,2);
+            await refresh();
+            await direct.click();
+            assert.ok(await apply.isEnabled() && config.mode==='vpn');
+            await view.getByRole('button',{name:locale==='ru'?'Отменить':'Cancel'}).click();
+            assert.ok(await vpn.isChecked() && await apply.isDisabled());
+            // Enabling with a direct draft works even if no VPN is detected.
+            protocol=''; iface='';
+            await direct.click();
+            await view.getByText(/Провайдер|ISP/).waitFor();
+            assert.equal(await profile.inputValue(),auto);
+            await view.getByText(/general\.bat.*ALT11.*(следующий профиль|next profile)/).waitFor();
+            await toggles.first().click();
+            await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===6);
+            assert.ok(config.enabled && config.mode==='direct' && config.allLAN);
+            await summary.getByText('eth1',{exact:true}).waitFor();
+            await summary.getByText(locale==='ru'?'Напрямую':'Direct',{exact:true}).waitFor();
+            assert.equal(await result.count(),0);
+            current = {profile:'GENERAL'};
+            await refresh();
+            assert.match(await result.innerText(),/^general\.bat.*(пока не получен|No Discovery)/);
+            current = {profile:'ALT',confirmed:true};
+            await refresh();
+            assert.match(await result.innerText(),/ALT .*(Звук проверьте|Check audio)/);
+            assert.ok(config.profile==='auto' && await apply.isDisabled());
+            const packets = view.locator('dl:not(.dv-summary)');
+            await packets.getByText(/Доп\. пакеты|Extra packets/).waitFor();
+            assert.deepEqual(await packets.locator('dd').allTextContents(),['5','1','6','3','2']);
+            assert.doesNotMatch(await packets.innerText(),/VPN|Вне WAN|Outside WAN/);
+            assert.ok(await view.evaluate(el=>el.clientWidth+1>=el.scrollWidth));
+            await view.locator('.gl-toggle-wrapper .show-transition').first().waitFor({state:'detached'});
+            await view.screenshot({path:'work/ui/direct-'+locale+'-'+width+'.png'});
+            const manual = profiles.at(-1);
+            await profile.click();
+            await options.getByText(manual,{exact:true}).click();
+            assert.equal(await profile.inputValue(),manual);
+            await refresh();
+            assert.ok(config.profile==='auto' && await apply.isEnabled());
+            assert.equal(await view.getByText(/следующий профиль|next profile/).count(),0);
+            assert.match(await result.innerText(), /^ALT /);
+            current = {profile:manual,confirmed:false};
+            await apply.click();
+            await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===7);
+            assert.equal(config.profile,manual);
+            assert.ok((await result.innerText()).startsWith(manual));
+            assert.ok(await profile.evaluate(el=>el.clientWidth+1>=el.scrollWidth));
+            for (const [reason, match] of [['queue',/NFQUEUE/],['wan',/IPv4/],['direct',/дополнительные пакеты|extra packets/],['path',/WAN/],['route',/WAN/]]) {
+                fault = reason;
+                await refresh();
+                const message = await view.getByRole('alert').innerText();
+                assert.match(message, match);
+                assert.doesNotMatch(message, /VPN/);
+            }
+            fault=''; protocol='awg'; iface='wgclient1';
+            await vpn.click();
+            await refresh();
+            assert.ok(config.mode==='direct' && await vpn.isChecked());
+            await summary.getByText('eth1',{exact:true}).waitFor();
+            await page.waitForTimeout(250); // Same stock gl-button debounce as above.
+            await apply.click();
+            await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===8);
+            assert.ok(config.enabled && config.mode==='vpn' && config.profile===manual);
+            await summary.getByText('AmneziaWG',{exact:true}).waitFor();
+            await packets.getByText(/Отмечено|Marked/).waitFor();
+            assert.doesNotMatch(await packets.innerText(),/WAN/);
+            assert.equal(await result.count(),0);
+            assert.equal(await profile.count(),0);
+            await direct.click();
+            assert.equal(await profile.inputValue(),manual);
             await page.evaluate(()=>window.suite.$destroy());
             assert.equal(await page.locator('link[href*="glinet-discord-voice"]').count(),0);
             assert.deepEqual(errors,[]);
-            assert.equal(calls.filter(x=>x==='apply').length,5);
+            assert.equal(calls.filter(x=>x==='apply').length,8);
             assert.equal(calls.filter(x=>x==='retry').length,2);
             console.log('PASS OUI',version,locale,theme,geometry);
         } catch(e) {

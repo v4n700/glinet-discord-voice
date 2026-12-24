@@ -25,6 +25,8 @@ type Settings struct {
 	Autostart bool     `json:"autostart"`
 	AllLAN    bool     `json:"allLAN"`
 	Devices   []string `json:"devices"`
+	Mode      string   `json:"mode"`
+	Profile   string   `json:"profile"`
 }
 type saved struct {
 	Settings
@@ -41,6 +43,9 @@ func validMAC(s string) bool {
 	return err == nil && m[0]&1 == 0
 }
 func (s Settings) valid() bool {
+	if (s.Mode != "vpn" && s.Mode != "direct") || !validProfile(s.Profile) {
+		return false
+	}
 	if len(s.Devices) > maxClients || s.AllLAN && len(s.Devices) != 0 || s.Enabled && !s.AllLAN && len(s.Devices) == 0 {
 		return false
 	}
@@ -59,7 +64,7 @@ func strict(data []byte, target any) bool {
 	return d.Decode(target) == nil && d.Decode(new(any)) == io.EOF
 }
 func loadSettings(path, boot string) (Settings, error) {
-	s := Settings{Devices: []string{}}
+	s := Settings{Devices: []string{}, Mode: "vpn", Profile: "auto"}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
@@ -70,7 +75,18 @@ func loadSettings(path, boot string) (Settings, error) {
 		saved
 		Legacy json.RawMessage `json:"tunnel"`
 	}
-	if err != nil || !strict(data, &disk) || !disk.valid() || disk.Revision == 0 || disk.Boot == "" ||
+	// Only older files on disk may omit the mode. Never opt into direct
+	// operation during migration, even when autostart was enabled.
+	var fields map[string]json.RawMessage
+	if err != nil || !strict(data, &disk) || !strict(data, &fields) {
+		return s, errors.New("storage")
+	}
+	if fields["mode"] == nil && fields["profile"] == nil {
+		disk.Profile = "auto"
+		disk.Mode = "vpn"
+	}
+	if !disk.valid() || disk.Revision == 0 || disk.Boot == "" ||
+		(disk.Legacy != nil && fields["mode"] != nil) ||
 		(disk.Legacy != nil && string(disk.Legacy) != `"awg"` && string(disk.Legacy) != `"wg"`) {
 		return s, errors.New("storage")
 	}
@@ -142,10 +158,10 @@ func decodeRequest(data []byte) (string, Settings) {
 		return "", Settings{}
 	}
 	var fields map[string]json.RawMessage
-	if !strict(in.Settings, &fields) || len(fields) != 5 {
+	if !strict(in.Settings, &fields) || len(fields) != 7 {
 		return "", Settings{}
 	}
-	for _, k := range []string{"revision", "enabled", "autostart", "allLAN", "devices"} {
+	for _, k := range []string{"revision", "enabled", "autostart", "allLAN", "devices", "mode", "profile"} {
 		v := string(fields[k])
 		if v == "" || v == "null" {
 			return "", Settings{}

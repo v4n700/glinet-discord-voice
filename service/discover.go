@@ -18,7 +18,9 @@ type Client struct {
 	MAC string `json:"mac"`
 }
 type Path struct {
+	// VPN is the checked egress device. In direct mode it is the WAN device.
 	LAN, VPN, Kind, Mark, Table, Link, LANLink string
+	WANIP, Gateway, GatewayMAC, Profile        string
 	Policy                                     [32]byte
 	Local                                      string
 }
@@ -48,15 +50,22 @@ func commandReason(err error, fallback string) string {
 	return fallback
 }
 
-func (sys system) lan(ctx context.Context) (Path, []Client, string) {
-	var info struct {
-		Up        bool
-		Dev       string `json:"l3_device"`
-		Addresses []struct {
-			Address string
-			Mask    int
-		} `json:"ipv4-address"`
-	}
+type interfaceStatus struct {
+	Up        bool
+	Dev       string `json:"l3_device"`
+	Addresses []struct {
+		Address string
+		Mask    int
+	} `json:"ipv4-address"`
+}
+
+func usableNeighbor(fields []string) bool {
+	return len(fields) >= 4 && fields[1] == "lladdr" &&
+		slices.Contains([]string{"REACHABLE", "DELAY", "PROBE", "STALE", "PERMANENT"}, fields[len(fields)-1])
+}
+
+func (sys system) lan(ctx context.Context, addresses string) (Path, []Client, string) {
+	var info interfaceStatus
 	raw, err := sys.run(ctx, "ubus", "-t", "2", "call", "network.interface.lan", "status")
 	if err != nil || json.Unmarshal([]byte(raw), &info) != nil || !info.Up || !ifname.MatchString(info.Dev) {
 		return Path{}, nil, commandReason(err, "lan")
@@ -77,11 +86,7 @@ func (sys system) lan(ctx context.Context) (Path, []Client, string) {
 	local := []string{}
 	ours := map[string]bool{}
 	connected := map[netip.Prefix]bool{}
-	raw, err = sys.run(ctx, "ip", "-o", "-4", "addr", "show")
-	if err != nil {
-		return Path{}, nil, commandReason(err, "lan")
-	}
-	for _, line := range strings.Split(raw, "\n") {
+	for _, line := range strings.Split(addresses, "\n") {
 		f := strings.Fields(line)
 		if len(f) < 4 || f[2] != "inet" {
 			continue
@@ -136,7 +141,7 @@ func (sys system) lan(ctx context.Context) (Path, []Client, string) {
 	seen := map[string]bool{}
 	for _, line := range strings.Split(raw, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 4 || f[1] != "lladdr" || !slices.Contains([]string{"REACHABLE", "DELAY", "PROBE", "STALE", "PERMANENT"}, f[len(f)-1]) {
+		if !usableNeighbor(f) {
 			continue
 		}
 		ip, e := netip.ParseAddr(f[0])
@@ -277,9 +282,21 @@ func (sys system) discover(ctx context.Context, cfg Settings) (plan Plan, device
 	if !sys.supported() {
 		return Plan{}, nil, "firmware"
 	}
-	path, problem := sys.activeVPN(ctx)
+	var path Path
+	var problem string
+	if cfg.Mode != "direct" {
+		path, problem = sys.activeVPN(ctx)
+	}
+	addresses, err := sys.run(ctx, "ip", "-o", "-4", "addr", "show")
+	if err != nil {
+		return Plan{Path: path}, nil, commandReason(err, "lan")
+	}
+	if cfg.Mode == "direct" {
+		path, problem = sys.activeWAN(ctx, addresses, cfg.Enabled)
+		path.Profile = cfg.Profile
+	}
 	p := Plan{Path: path}
-	lan, clients, reason := sys.lan(ctx)
+	lan, clients, reason := sys.lan(ctx, addresses)
 	if reason != "" {
 		return p, nil, reason
 	}
@@ -292,7 +309,8 @@ func (sys system) discover(ctx context.Context, cfg Settings) (plan Plan, device
 	if problem != "" {
 		return p, clients, problem
 	}
-	p.LAN, p.LANLink, p.Local = lan.LAN, lan.LANLink, lan.Local
+	p.LAN, p.LANLink = lan.LAN, lan.LANLink
+	p.Local = strings.TrimSpace(lan.Local + " " + p.Local)
 	for _, c := range clients {
 		if cfg.AllLAN || slices.Contains(cfg.Devices, c.MAC) {
 			p.Members = append(p.Members, c)
@@ -304,58 +322,12 @@ func (sys system) discover(ctx context.Context, cfg Settings) (plan Plan, device
 	if len(p.Members) > maxClients {
 		return p, clients, "limit"
 	}
-	raw, err := sys.run(ctx, "ubus", "-t", "2", "call", "uci", "get", `{"config":"route_policy"}`)
-	if err != nil {
-		return p, clients, commandReason(err, "policy")
-	}
-	r, reason := policy(raw)
-	if reason != "" {
+	if p.Kind == "direct" {
+		if p.LAN == p.VPN || p.Link == p.LANLink {
+			return p, clients, "wan"
+		}
+	} else if reason := sys.vpnPolicy(ctx, &p); reason != "" {
 		return p, clients, reason
-	}
-	p.Policy = sha256.Sum256([]byte(raw))
-	if p.VPN != r.field("via") || p.VPN == p.LAN || p.Link == p.LANLink {
-		return p, clients, "mismatch"
-	}
-	p.Mark = r.field("mark")
-	raw, err = sys.run(ctx, "ip", "-4", "rule", "show")
-	if err != nil {
-		return p, clients, commandReason(err, "route")
-	}
-	hasMain := false
-	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, "6000:") {
-			continue
-		}
-		if !hasMain && mainRule.MatchString(line) {
-			hasMain = true
-			continue
-		}
-		pair := routeRule.FindStringSubmatch(line)
-		if len(pair) == 0 || pair[1] != p.Mark || p.Table != "" {
-			return p, clients, "multiple"
-		}
-		p.Table = pair[2]
-	}
-	if p.Table == "" {
-		return p, clients, "route"
-	}
-	raw, err = sys.run(ctx, "ip", "-4", "route", "show", "table", p.Table)
-	if err != nil {
-		return p, clients, commandReason(err, "route")
-	}
-	defaults := 0
-	for _, line := range strings.Split(raw, "\n") {
-		f := strings.Fields(line)
-		if len(f) > 0 && f[0] == "default" {
-			if len(f) < 3 || f[1] != "dev" || f[2] != p.VPN {
-				return p, clients, "route"
-			}
-			defaults++
-		}
-	}
-	if defaults != 1 {
-		return p, clients, "route"
 	}
 	check := sys.routes
 	if check == nil {
@@ -370,6 +342,63 @@ func (sys system) discover(ctx context.Context, cfg Settings) (plan Plan, device
 	return p, clients, ""
 }
 
+func (sys system) vpnPolicy(ctx context.Context, p *Plan) string {
+	raw, err := sys.run(ctx, "ubus", "-t", "2", "call", "uci", "get", `{"config":"route_policy"}`)
+	if err != nil {
+		return commandReason(err, "policy")
+	}
+	r, reason := policy(raw)
+	if reason != "" {
+		return reason
+	}
+	p.Policy = sha256.Sum256([]byte(raw))
+	if p.VPN != r.field("via") || p.VPN == p.LAN || p.Link == p.LANLink {
+		return "mismatch"
+	}
+	p.Mark = r.field("mark")
+	raw, err = sys.run(ctx, "ip", "-4", "rule", "show")
+	if err != nil {
+		return commandReason(err, "route")
+	}
+	hasMain := false
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "6000:") {
+			continue
+		}
+		if !hasMain && mainRule.MatchString(line) {
+			hasMain = true
+			continue
+		}
+		pair := routeRule.FindStringSubmatch(line)
+		if len(pair) == 0 || pair[1] != p.Mark || p.Table != "" {
+			return "multiple"
+		}
+		p.Table = pair[2]
+	}
+	if p.Table == "" {
+		return "route"
+	}
+	raw, err = sys.run(ctx, "ip", "-4", "route", "show", "table", p.Table)
+	if err != nil {
+		return commandReason(err, "route")
+	}
+	defaults := 0
+	for _, line := range strings.Split(raw, "\n") {
+		f := strings.Fields(line)
+		if len(f) > 0 && f[0] == "default" {
+			if len(f) < 3 || f[1] != "dev" || f[2] != p.VPN {
+				return "route"
+			}
+			defaults++
+		}
+	}
+	if defaults != 1 {
+		return "route"
+	}
+	return ""
+}
+
 func (sys system) commandRoutes(ctx context.Context, p Plan) string {
 	for _, c := range p.Members {
 		route, e := sys.run(ctx, "ip", "-4", "route", "get", c.IP)
@@ -382,6 +411,17 @@ func (sys system) commandRoutes(ctx context.Context, p Plan) string {
 		i := slices.Index(f, "dev")
 		if e != nil || i < 0 || i+1 >= len(f) || f[i+1] != p.VPN {
 			return commandReason(e, "route")
+		}
+		via := slices.Index(f, "via")
+		if p.Kind == "direct" {
+			if via < 0 || via+1 >= len(f) || f[via+1] != p.Gateway {
+				return "route"
+			}
+			if j := slices.Index(f, "table"); j >= 0 && (j+1 >= len(f) || f[j+1] != "main" && f[j+1] != p.Table) {
+				return "route"
+			}
+		} else if via >= 0 {
+			return "route"
 		}
 	}
 	return ""

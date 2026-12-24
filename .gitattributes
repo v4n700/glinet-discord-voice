@@ -11,4 +11,6 @@
 *.py text eol=lf
 *.sha256 text eol=lf
 *.pub text eol=lf
+service/blobs/*.bin binary
+service/profiles.json text eol=lf
 packaging/* text eol=lf

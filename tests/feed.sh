@@ -70,6 +70,7 @@ step=feed_clean_install
 feed_install "$next"
 grep -q '"state":"off"' /tmp/status
 grep -q '"enabled":false,"autostart":false,"allLAN":false,"devices":\[\]' /tmp/status
+if opkg compare-versions "$next" '>=' '0.4.0-1'; then grep -q '"mode":"vpn"' /tmp/status; fi
 absent
 feed_remove
 echo "PASS signed feed Install and Uninstall $next"
@@ -93,6 +94,7 @@ grep -Fq "\"new_version\": \"$next\"" /tmp/list
 step=feed_upgrade
 feed_install "$next"
 cmp /tmp/settings "/etc/$name/config.json"
+if opkg compare-versions "$next" '>=' '0.4.0-1'; then grep -q '"mode":"vpn"' /tmp/status; fi
 grep -q '"revision":1,"enabled":true,"autostart":true,"allLAN":false,"devices":\["02:00:00:00:00:03"\]' /tmp/status
 grep -q '"state":"active"' /tmp/status
 grep -q '"count":1' /tmp/status

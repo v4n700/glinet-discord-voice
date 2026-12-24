@@ -37,8 +37,9 @@ for name, (mode, body) in control.items():
         assert mode == 0o755 and b'\r' not in body and body.startswith(b'#!/bin/sh\n')
         assert b'IPKG_INSTROOT' in body
 data = unpack(outer['data.tar.gz'][1])
-assert len(data) == 8
+assert len(data) == 9
 name = 'glinet-discord-voice'
+assert data['usr/share/licenses/'+name+'/Flowseal-MIT'] == (0o644, (root/'service/blobs/LICENSE.md').read_bytes())
 for path in ('etc/init.d/'+name,'usr/libexec/'+name+'/manager'):
     assert data[path][0] == 0o755
 assert data['usr/libexec/'+name+'/manager'][1][18:20] == b'\xb7\x00'
@@ -52,6 +53,10 @@ validator = data['usr/share/gl-validator.d/'+obj+'.lua'][1]
 assert obj.endswith(hashlib.sha256(rpc+b'\0'+validator).hexdigest()[:16])
 assert hashlib.sha256(css).hexdigest()[:16].encode() in view
 assert b'__CSS__' not in view and b'__OBJECT__' not in view
+profiles = ['auto'] + [p['name'] for p in json.loads((root/'service/profiles.json').read_text())]
+assert json.dumps(profiles).encode() in view
+assert all(f'["{name}"]=true'.encode() in rpc for name in profiles)
+assert b'__PROFILES__' not in rpc + view
 (root/'work').mkdir(exist_ok=True)
 (root/'work/view.js').write_bytes(view)
 (root/'work/view.css').write_bytes(css)

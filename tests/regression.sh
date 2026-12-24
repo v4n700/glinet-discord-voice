@@ -1,15 +1,6 @@
 #!/bin/sh
 # Sourced only inside the isolated lab.py VM, after two synthetic flows.
 [ "$$" = 1 ] && [ -f /lab.cpio.marker ] || exit 1
-await_state() {
-    for attempt in $(seq 1 12); do
-        status >/tmp/status
-        if grep -Fq "$1" /tmp/status; then return 0; fi
-        sleep 1
-    done
-    cat /tmp/status
-    return 1
-}
 step=foreign_policy
 ip link add alternate type dummy
 ip link set alternate up
@@ -60,7 +51,7 @@ sleep 7
 ready
 grep -q '"reason":"path"' /tmp/status
 absent
-/probe '{"action":"apply","settings":{"revision":1,"allLAN":true,"enabled":true,"autostart":false,"devices":[]}}' | grep -q '"reason":"path"'
+/probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":1,"allLAN":true,"enabled":true,"autostart":false,"devices":[]}}' | grep -q '"reason":"path"'
 absent
 /probe '{"action":"retry","revision":1}' | grep -q '"error":"conflict"'
 /probe '{"action":"retry","revision":2,"settings":{}}' | grep -q '"error":"invalid"'

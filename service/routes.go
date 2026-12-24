@@ -30,6 +30,7 @@ const (
 
 type routeQuery struct {
 	dst, src [4]byte
+	gateway  [4]byte
 	in, out  uint32
 	mark     uint32
 	table    uint32
@@ -37,10 +38,20 @@ type routeQuery struct {
 
 func verifyClientRoutes(ctx context.Context, p Plan, lookup func(routeQuery) error) string {
 	lan, le := strconv.ParseUint(p.LANLink, 10, 31)
-	vpn, ve := strconv.ParseUint(p.Link, 10, 31)
+	output, oe := strconv.ParseUint(p.Link, 10, 31)
 	mark, me := strconv.ParseUint(p.Mark, 0, 32)
 	table, te := strconv.ParseUint(p.Table, 10, 32)
-	if le != nil || ve != nil || me != nil || te != nil || lan == 0 || vpn == 0 || vpn == lan || mark == 0 || table == 0 {
+	if le != nil || oe != nil || me != nil || te != nil || lan == 0 || output == 0 || output == lan || table == 0 {
+		return "route"
+	}
+	var gateway [4]byte
+	if p.Kind == "direct" {
+		via, err := netip.ParseAddr(p.Gateway)
+		if err != nil || !wanUnicast(via) || mark != 0 || table != 254 {
+			return "route"
+		}
+		gateway = via.As4()
+	} else if mark == 0 {
 		return "route"
 	}
 	probe := netip.MustParseAddr(routeProbe).As4()
@@ -51,7 +62,7 @@ func verifyClientRoutes(ctx context.Context, p Plan, lookup func(routeQuery) err
 		}
 		for _, q := range [...]routeQuery{
 			{dst: ip.As4(), out: uint32(lan)},
-			{dst: probe, src: ip.As4(), in: uint32(lan), out: uint32(vpn), mark: uint32(mark), table: uint32(table)},
+			{dst: probe, src: ip.As4(), in: uint32(lan), out: uint32(output), mark: uint32(mark), table: uint32(table), gateway: gateway},
 		} {
 			if err := ctx.Err(); err != nil {
 				return commandReason(err, "route")
@@ -117,11 +128,7 @@ func (q routeQuery) accepts(b []byte, seq uint32) bool {
 		switch kind {
 		case rtaMultipath, rtaVia:
 			return false
-		case rtaGateway:
-			if q.in == 0 {
-				return false
-			}
-		case rtaDst, rtaSrc, rtaIIF, rtaOIF, rtaTable, rtaMark:
+		case rtaDst, rtaSrc, rtaIIF, rtaOIF, rtaTable, rtaMark, rtaGateway:
 			if size != 8 || seen&(1<<kind) != 0 {
 				return false
 			}
@@ -131,6 +138,11 @@ func (q routeQuery) accepts(b []byte, seq uint32) bool {
 				copy(result.dst[:], value)
 			case rtaSrc:
 				copy(result.src[:], value)
+			case rtaGateway:
+				if q.in == 0 || q.gateway == [4]byte{} {
+					return false
+				}
+				copy(result.gateway[:], value)
 			case rtaIIF:
 				result.in = order.Uint32(value)
 			case rtaOIF:

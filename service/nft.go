@@ -31,6 +31,9 @@ type Counters struct {
 	Answers     uint64 `json:"answers"`
 	Other       uint64 `json:"other"`
 	Flows       int    `json:"flows"`
+	Fakes       uint64 `json:"fakes"`
+	Profile     string `json:"profile,omitempty"`
+	Confirmed   bool   `json:"confirmed,omitempty"`
 }
 type batch struct{ strings.Builder }
 
@@ -42,7 +45,7 @@ func (b *batch) guard(owner string) {
 	// If ownership changed since inspection, abort the whole transaction.
 	b.line("delete chain $T %s", owner)
 }
-func (b *batch) bind(old, current []Client) {
+func (b *batch) bind(old, current []Client, direct bool) {
 	if len(old) > 0 {
 		ips := make([]string, len(old))
 		for i, c := range old {
@@ -58,6 +61,17 @@ func (b *batch) bind(old, current []Client) {
 		b.line("add element $T active { %s }", strings.Join(ips, ", "))
 	}
 	if !slices.Equal(old, current) {
+		if direct {
+			// 0.9.6 adds an implicit input interface check for "ether
+			// saddr", which cannot match in postrouting. The forwarded
+			// Ethernet header is still available there at the raw offset.
+			if len(old) > 0 {
+				b.line("flush chain $T check_mac")
+			}
+			for _, c := range current {
+				b.line("add rule $T check_mac ct original ip saddr %s @ll,48,48 0x%s goto enqueue", c.IP, strings.ReplaceAll(c.MAC, ":", ""))
+			}
+		}
 		if len(old) > 0 {
 			b.line("flush set $T bindings")
 		}
@@ -70,29 +84,42 @@ func (b *batch) bind(old, current []Client) {
 		}
 	}
 }
-func rules(p Plan, owner string) string {
+func rules(p Plan, owner string, queue uint16) string {
 	var b batch
 	b.line("create table $T")
 	b.line("add chain $T %s", owner)
 	b.line("add set $T active { type ipv4_addr; flags timeout; }")
 	b.line("add set $T bindings { type ipv4_addr . ether_addr; }")
 	b.line("add set $T flows { type ipv4_addr . ipv4_addr . inet_service . inet_service; flags dynamic,timeout; timeout 2m; size 512; }")
-	b.line("add chain $T before_route { type filter hook prerouting priority -145; policy accept; }")
+	if p.Kind == "direct" {
+		b.line("add chain $T before_route { type filter hook forward priority 5; policy accept; }")
+	} else {
+		b.line("add chain $T before_route { type filter hook prerouting priority -145; policy accept; }")
+	}
 	b.line("add chain $T classify")
 	b.line("add chain $T relinquish")
-	b.line("add chain $T via_vpn")
 	b.line("add chain $T count_path { type filter hook forward priority 5; policy accept; }")
-	b.line("add chain $T count_sent")
-	b.bind(nil, p.Members)
+	if p.Kind == "direct" {
+		b.line("add chain $T check_mac")
+		b.line("add chain $T enqueue")
+	}
+	b.bind(nil, p.Members, p.Kind == "direct")
 	b.line("add rule $T before_route iifname %q ip protocol udp udp dport %s ip saddr @active ip saddr . ether saddr @bindings counter jump classify", p.LAN, ports)
 	b.line("add rule $T classify ip daddr %s return", special)
 	for _, local := range strings.Fields(p.Local) {
 		b.line("add rule $T classify ip daddr %s return", local)
 	}
+	b.line("add rule $T relinquish ip protocol udp %s @flows delete @flows { %s }", key, key)
+	b.line("add rule $T count_path iifname %q ip daddr @active ip protocol udp udp sport %s %s @flows counter", p.VPN, ports, back)
+	if p.Kind == "direct" {
+		b.directRules(p, queue)
+		return b.String()
+	}
+	b.line("add chain $T via_vpn")
+	b.line("add chain $T count_sent")
 	// Relinquish this tuple only. A foreign mark already present on input
 	// takes precedence. Later packets need a fresh Discovery to rejoin.
 	b.line("add rule $T classify meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 meta mark & 0x0000f000 != %s goto relinquish", p.Mark)
-	b.line("add rule $T relinquish ip protocol udp %s @flows delete @flows { %s }", key, key)
 	b.line("add rule $T classify ip protocol udp %s @flows goto via_vpn", key)
 	b.line("add rule $T classify ip protocol udp %s counter goto via_vpn", signature)
 	b.line("add rule $T via_vpn ip protocol udp update @flows { %s timeout 2m }", key)
@@ -103,8 +130,29 @@ func rules(p Plan, owner string) string {
 	b.line("add rule $T count_path iifname %q ip protocol udp udp dport %s ip saddr @active ip saddr . ether saddr @bindings %s @flows jump count_sent", p.LAN, ports, key)
 	b.line("add rule $T count_sent oifname %q counter", p.VPN)
 	b.line("add rule $T count_sent oifname != %q counter", p.VPN)
-	b.line("add rule $T count_path iifname %q ip daddr @active ip protocol udp udp sport %s %s @flows counter", p.VPN, ports, back)
 	return b.String()
+}
+
+func (b *batch) directRules(p Plan, queue uint16) {
+	// Observe the router's choice in forward. No mark, NAT or route changes.
+	b.line("add chain $T via_direct")
+	b.line("add rule $T classify oifname != %q goto relinquish", p.VPN)
+	b.line("add rule $T classify meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 goto relinquish")
+	b.line("add rule $T classify ct status dnat goto relinquish")
+	b.line("add rule $T classify ip protocol udp %s counter goto via_direct", signature)
+	b.line("add rule $T classify ip protocol udp %s @flows goto via_direct", key)
+	b.line("add rule $T via_direct ip protocol udp update @flows { %s timeout 2m }", key)
+	b.line("add rule $T via_direct ip protocol udp %s @flows counter", key)
+	// SNAT can rewrite the source port. Queue only a matching Discovery
+	// after that rewrite. Recheck the LAN binding and original tuple.
+	b.line("add chain $T after_nat { type filter hook postrouting priority 300; policy accept; }")
+	b.line("add rule $T after_nat meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 return")
+	b.line("add rule $T after_nat oifname %q ip saddr %s ip protocol udp udp dport %s ct direction original ct status snat ct original ip saddr @active ct original ip saddr . ip daddr . ct original proto-src . udp dport @flows %s jump check_mac", p.VPN, p.WANIP, ports, signature)
+	b.line("add rule $T enqueue limit rate 8/second burst 8 packets queue num %d bypass", queue)
+	// Only the matching Discord reply can confirm the candidate. At -150
+	// conntrack is available and the wire ports still match the request.
+	b.line("add chain $T discovery_reply { type filter hook prerouting priority -150; policy accept; }")
+	b.line("add rule $T discovery_reply iifname %q ip daddr %s ip protocol udp udp sport %s ct direction reply ct original ip saddr @active ct original ip saddr . ip saddr . ct original proto-src . udp sport @flows udp length 82 @th,64,32 0x00020046 limit rate 16/second burst 16 packets queue num %d bypass", p.VPN, p.WANIP, ports, queue)
 }
 
 var (
@@ -139,6 +187,8 @@ func parseStats(list string) (Counters, [][]string, bool) {
 			c.Discoveries = n
 		case "via_vpn":
 			c.Marked = n
+		case "via_direct":
+			c.Sent = n
 		case "count_path":
 			c.Answers = n
 		case "count_sent":
@@ -158,7 +208,19 @@ func parseStats(list string) (Counters, [][]string, bool) {
 	}
 	flows := tuple.FindAllStringSubmatch(list, -1)
 	c.Flows = len(flows)
-	return c, flows, len(seen) == 6 && strings.Contains(list, "set flows {") && strings.Contains(list, "set active {")
+	valid := seen["before_route"] && seen["classify"] && seen["count_path"]
+	if seen["via_direct"] {
+		valid = valid && len(seen) == 4 && strings.Contains(list, "chain after_nat {")
+	} else {
+		valid = valid && len(seen) == 6
+	}
+	return c, flows, valid && strings.Contains(list, "set flows {") && strings.Contains(list, "set active {")
+}
+
+type directQueue interface {
+	number() uint16
+	status(*Counters) string
+	close()
 }
 
 type firewall struct {
@@ -167,6 +229,15 @@ type firewall struct {
 	previous     *Plan
 	renewed      time.Time
 	beforeRemove func(*Plan, Counters)
+	openQueue    func(Path) (directQueue, string)
+	queue        directQueue
+}
+
+func (fw *firewall) closeQueue() {
+	if fw.queue != nil {
+		fw.queue.close()
+		fw.queue = nil
+	}
 }
 
 func (fw *firewall) inspect(ctx context.Context) (string, string, bool) {
@@ -217,6 +288,7 @@ func (fw *firewall) apply(ctx context.Context, input string, verify func() strin
 	return ""
 }
 func (fw *firewall) remove(ctx context.Context) string {
+	fw.closeQueue()
 	last := fw.previous
 	fw.previous = nil
 	raw, why, _ := fw.inspect(ctx)
@@ -245,7 +317,7 @@ func (fw *firewall) renew(ctx context.Context, old, next []Client, verify func()
 	var b batch
 	b.guard(fw.owner)
 	b.line("add chain $T %s", fw.owner)
-	b.bind(old, next)
+	b.bind(old, next, fw.queue != nil)
 	return fw.apply(ctx, b.String(), verify)
 }
 
@@ -290,7 +362,7 @@ func (fw *firewall) rebind(ctx context.Context, old, next []Client, verify func(
 			b.line("delete element $T flows { %s }", strings.Join(t[1:], " . "))
 		}
 	}
-	b.bind(keep, next)
+	b.bind(keep, next, fw.queue != nil)
 	why = fw.apply(ctx, b.String(), verify)
 	// We have already revoked the old pairs. Do not retry against a stale
 	// snapshot or grant a recycled address before the tuple purge commits.
@@ -324,7 +396,22 @@ func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func
 		}
 	}
 	if raw == "" {
-		why = fw.apply(ctx, rules(p, fw.owner), verify)
+		fw.closeQueue()
+		var number uint16
+		if p.Kind == "direct" {
+			if fw.openQueue == nil {
+				return c, "queue"
+			}
+			fw.queue, why = fw.openQueue(p.Path)
+			if why != "" {
+				return c, why
+			}
+			number = fw.queue.number()
+		}
+		why = fw.apply(ctx, rules(p, fw.owner, number), verify)
+		if why != "" {
+			fw.closeQueue()
+		}
 	} else {
 		c, why = fw.rebind(ctx, fw.previous.Members, p.Members, verify)
 	}
@@ -343,6 +430,15 @@ func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func
 	}
 	if c.Other != 0 {
 		return c, "path"
+	}
+	if p.Kind == "direct" {
+		if fw.queue == nil {
+			return c, "queue"
+		}
+		why = fw.queue.status(&c)
+		if why != "" {
+			return c, why
+		}
 	}
 	return c, ""
 }

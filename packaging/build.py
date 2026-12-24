@@ -3,6 +3,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -46,6 +47,23 @@ def build(version, directory):
         raise ValueError('Use x.y.z-N')
     work = ROOT / 'work'
     work.mkdir(exist_ok=True)
+    # One reviewed catalog supplies the worker, the panel and the RPC allowlist.
+    profiles = json.loads(source('service/profiles.json'))
+    names = [entry['name'] for entry in profiles]
+    if not names or names[0] != 'GENERAL' or len(names) != len(set(names)) or len(names) > 64:
+        raise ValueError('Invalid voice profile list')
+    for profile in profiles:
+        if not re.fullmatch(r'[A-Z0-9][A-Z0-9 _-]{0,62}', profile['name']):
+            raise ValueError('Invalid voice profile name')
+        count = 0
+        for step in profile['steps']:
+            if (step['blob'] not in ('ACTIVE_DISCORD', 'quic_google2', 'quic_google3', 'stun')
+                    or type(step['repeats']) is not int or step['repeats'] < 1):
+                raise ValueError('Invalid voice profile step')
+            count += step['repeats']
+        if not 1 <= count <= 10:
+            raise ValueError('Unexpected packet count')
+    names.insert(0, 'auto')
     env = dict(os.environ, GOOS='linux', GOARCH='arm64', GOARM64='v8.0', CGO_ENABLED='0',
                GOTOOLCHAIN='local', GOWORK='off', GOPROXY='off', GOFLAGS='')
     binary = work / 'manager.arm64'
@@ -56,15 +74,20 @@ def build(version, directory):
     if executable[:6] != b'\x7fELF\x02\x01' or executable[18:20] != b'\xb7\x00':
         raise ValueError('Expected ELF64 AArch64')
     rpc, validator, css = (source('oui/' + f) for f in ('rpc.lua', 'validator.lua', 'view.css'))
+    if rpc.count(b'__PROFILES__') != 1:
+        raise ValueError('RPC profile list missing or duplicated')
+    rpc = rpc.replace(b'__PROFILES__', ('{' + ','.join(f'["{n}"]=true' for n in names) + '}').encode())
     obj = NAME + '-' + digest(rpc+b'\0'+validator)[:16]
     view = source('oui/view.js')
-    for key, value in [(b'__OBJECT__', obj.encode()),(b'__CSS__', digest(css)[:16].encode())]:
+    for key, value in [(b'__OBJECT__', obj.encode()),(b'__CSS__', digest(css)[:16].encode()),
+                       (b'__PROFILES__', json.dumps(names).encode())]:
         if view.count(key) != 1:
             raise ValueError('View token missing or duplicated')
         view = view.replace(key, value)
     data = archive({
         'etc/init.d/'+NAME: (source('packaging/init.sh'),0o755),
         'usr/libexec/'+NAME+'/manager': (executable,0o755),
+        'usr/share/licenses/'+NAME+'/Flowseal-MIT': (source('service/blobs/LICENSE.md'),0o644),
         'usr/share/licenses/'+NAME+'/Go-BSD-3-Clause': ((go/'LICENSE').read_bytes(),0o644),
         'usr/share/oui/menu.d/'+NAME+'.json': (source('oui/menu.json'),0o644),
         'usr/share/gl-validator.d/'+obj+'.lua': (validator,0o644),
@@ -79,7 +102,7 @@ Depends: gl-oui-rpc, ip-full, nftables-nojson, amneziawg-tools, wireguard-tools,
 Section: net
 Installed-Size: {len(data)}
 Description: Discord Voice routing for GL.iNet Flint 2 firmware 4.11.5
- Recognize IPv4 Discord voice discovery on the main LAN and use an existing VPN.
+ Use an existing VPN or experimental direct WAN mode for IPv4 Discord voice.
 """
     hooks = {k: (source('packaging/'+k),0o755) for k in ('preinst','postinst','prerm','postrm')}
     control = archive({'control': (info.encode(),0o644), **hooks})

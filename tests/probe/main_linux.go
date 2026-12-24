@@ -21,6 +21,11 @@ func main() {
 		panic("not a lab")
 	}
 	if len(os.Args) == 2 {
+		switch os.Args[1] {
+		case "direct", "plain", "auto", "fixed":
+			checkWAN(os.Args[1])
+			return
+		}
 		c, err := net.DialTimeout("unix", "/var/run/glinet-discord-voice/panel.sock", time.Second)
 		check(err)
 		defer c.Close()
@@ -45,14 +50,23 @@ func main() {
 	send(3, "media")
 	send(3, "reply")
 }
-func send(client byte, kind string) {
+func send(client byte, kind string) []byte {
+	return sendTo(client, kind, 1)
+}
+
+func sendTo(client byte, kind string, host byte) []byte {
 	src, dst := "source", "br-lan"
-	source, target := []byte{192, 168, 9, client}, []byte{11, 0, 0, 1}
+	source, target := []byte{192, 168, 9, client}, []byte{11, 0, 0, host}
 	srcPort, dstPort := uint16(40123), uint16(19335)
 	if kind == "reply" {
 		src, dst = "server", "wgclient1"
 		source, target = target, source
 		srcPort, dstPort = dstPort, srcPort
+	}
+	if kind == "wan-reply" {
+		src, dst = "wanpeer", "wan0"
+		source, target = target, []byte{192, 0, 2, 2}
+		srcPort, dstPort = dstPort, 42123
 	}
 	if kind == "private" {
 		target = []byte{10, 1, 1, 2}
@@ -65,7 +79,16 @@ func send(client byte, kind string) {
 	to, e := net.InterfaceByName(dst)
 	check(e)
 	mac := net.HardwareAddr{2, 0, 0, 0, 0, client}
+	if kind == "changed-mac" {
+		mac[5] = 4
+	}
+	if kind == "wan-reply" {
+		mac = from.HardwareAddr
+	}
 	frame := make([]byte, 14+20+82)
+	if kind == "wan-stun" {
+		frame = frame[:14+20+8+20]
+	}
 	copy(frame, to.HardwareAddr)
 	copy(frame[6:], mac)
 	put := binary.BigEndian.PutUint16
@@ -77,33 +100,35 @@ func send(client byte, kind string) {
 	put(ip[2:], uint16(len(ip)))
 	copy(ip[12:], source)
 	copy(ip[16:], target)
-	var sum uint32
-	for i := 0; i < 20; i += 2 {
-		sum += uint32(binary.BigEndian.Uint16(ip[i:]))
-	}
-	for sum > 65535 {
-		sum = sum&65535 + sum>>16
-	}
-	put(ip[10:], ^uint16(sum))
+	put(ip[10:], checksum(ip[:20]))
 	udp := ip[20:]
 	put(udp, srcPort)
 	put(udp[2:], dstPort)
-	put(udp[4:], 82)
+	put(udp[4:], uint16(len(udp)))
 	put(udp[8:], 1)
 	put(udp[10:], 70)
 	udp[14] = 42
 	switch kind {
 	case "media", "reply":
 		udp[8] = 0x80
+	case "wan-reply":
+		put(udp[8:], 2)
+		copy(udp[16:80], "192.0.2.2")
+		put(udp[80:], 42123)
 	case "invalid":
 		udp[79] = 8
 	case "stun":
 		binary.BigEndian.PutUint32(udp[12:], 0x2112a442)
 		put(udp[10:], 54)
+	case "wan-stun":
+		binary.BigEndian.PutUint32(udp[12:], 0x2112a442)
+		put(udp[10:], 0)
+		udp[16] = 42
 	}
 	fd, e := syscall.Socket(syscall.AF_PACKET, syscall.SOCK_RAW, 0)
 	check(e)
 	defer syscall.Close(fd)
 	check(syscall.Sendto(fd, frame, 0, &syscall.SockaddrLinklayer{Ifindex: from.Index, Protocol: 8}))
 	time.Sleep(20 * time.Millisecond)
+	return udp[8:]
 }

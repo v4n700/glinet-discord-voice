@@ -15,8 +15,12 @@ upgrade_version = version.split('-')[0] + '-' + str(int(version.split('-')[1])+1
 feed = os.environ.get('VOICE_FEED')
 bundle = os.environ.get('VOICE_BUNDLE')
 regression = os.environ.get('VOICE_REGRESSION')
-if sum(map(bool,(feed,bundle,regression)))>1:
-    raise ValueError('Run the feed, regression and ZIP checks separately')
+direct = os.environ.get('VOICE_DIRECT')
+variants = [name for name, enabled in (('feed',feed), ('bundle',bundle),
+                                      ('regression',regression), ('direct',direct)) if enabled]
+if len(variants) > 1:
+    raise ValueError('Run the feed, regression, direct and ZIP checks separately')
+kind = variants[0] if variants else 'run'
 image = bytearray()
 files = {}
 stock = Stock()
@@ -80,15 +84,15 @@ add('/rpc-test.lua',(ROOT/'tests/rpc.lua').read_bytes())
 if os.environ.get('LONG_TEST'):
     add('/long-test')
 add('/init', (ROOT/'tests/lab.sh').read_bytes())
-if regression:
-    add('/regression.sh',(ROOT/'tests/regression.sh').read_bytes())
-if not feed and not bundle and not regression:
+if direct or regression:
+    add(f'/{kind}.sh',(ROOT/f'tests/{kind}.sh').read_bytes())
+if kind == 'run':
     upgrade = WORK/'upgrade'/f'glinet-discord-voice_{upgrade_version}_aarch64_cortex-a53.ipk'
     add('/tmp/upgrade.ipk', upgrade.read_bytes())
 if os.environ.get('PREVIOUS_IPK'):
     add('/tmp/previous.ipk', Path(os.environ['PREVIOUS_IPK']).read_bytes())
 add('/usr/bin/wg', b'#!/bin/sh\nif [ -e /tmp/wg-mode ]; then echo wgclient1; fi\n')
-add('/usr/bin/awg', b'#!/bin/sh\nif [ ! -e /tmp/wg-mode ] || [ -e /tmp/both ]; then echo wgclient1; fi\n')
+add('/usr/bin/awg', b'#!/bin/sh\n[ ! -e /tmp/no-vpn ] || exit 0\nif [ ! -e /tmp/wg-mode ] || [ -e /tmp/both ]; then echo wgclient1; fi\n')
 add('/usr/bin/ubus', (ROOT/'tests/lab-ubus.sh').read_bytes())
 if feed:
     from feed import prepare_feed
@@ -115,7 +119,6 @@ for index, (name, (mode, data)) in enumerate([*files.items(), ('TRAILER!!!',(0,b
     image.extend(bytes(-len(image)%4))
     image.extend(data)
     image.extend(bytes(-len(image)%4))
-kind = 'feed' if feed else 'bundle' if bundle else 'regression' if regression else 'run'
 initrd = VM / ('lab.cpio' if kind=='run' else kind+'.cpio')
 initrd.write_bytes(image)
 qemu = os.environ.get('QEMU', str(WORK/'qemu/qemu-system-aarch64.exe'))

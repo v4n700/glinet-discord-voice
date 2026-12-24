@@ -11,7 +11,7 @@ ngx = {
     } end}
 }
 local rpc=dofile(arg[1])
-local settings={enabled=true,autostart=false,allLAN=true,revision=1,devices={}}
+local settings={enabled=true,autostart=false,allLAN=true,revision=1,devices={},profile="auto"}
 role="guest"
 assert(rpc.get_status({}).error=="denied")
 assert(rpc.retry({revision=1}).error=="denied")
@@ -45,7 +45,30 @@ end
 assert(sent==nil)
 ngx.var.http_sec_fetch_site=nil
 ngx.var.http_origin="https://router.test"
+assert(rpc.apply(settings).error=="invalid")
+for _,bad in ipairs({"", "awg", "DIRECT", "auto", false, 1, {}}) do
+    settings.mode=bad
+    assert(rpc.apply(settings).error=="invalid")
+end
+assert(sent==nil)
+settings.mode="vpn"
+settings.profile=nil
+assert(rpc.apply(settings).error=="invalid")
+for _,bad in ipairs({"", "AUTO", "alt11", "ALT1", "ALT11 ", "ALT5\n", "FAKE TLS AUTO ALT3", false, 1, {}}) do
+    settings.profile=bad
+    assert(rpc.apply(settings).error=="invalid")
+end
+assert(sent==nil)
+settings.profile="auto"
 assert(rpc.apply(settings).ok and sent:find('"devices":[]',1,true))
+assert(codec.decode(sent).settings.mode=="vpn")
+settings.mode="direct"
+for _,profile in ipairs({"auto", "GENERAL", "ALT", "ALT5", "ALT12", "ALT13", "ALT14", "FAKE TLS AUTO ALT4"}) do
+    settings.profile=profile
+    assert(rpc.apply(settings).ok)
+    local applied=codec.decode(sent).settings
+    assert(applied.mode=="direct" and applied.profile==profile)
+end
 ngx.var.scheme="http"
 ngx.var.http_host="router.test:8080"
 assert(rpc.apply(settings).error=="denied")
@@ -59,4 +82,4 @@ assert(rpc.apply(settings).error=="invalid")
 settings.devices={"02:00:00:00:00:02"}
 settings.allLAN=false
 assert(rpc.apply(settings).ok and codec.decode(sent).settings.devices[1]==settings.devices[1])
-print("PASS Lua root, origin, isolated retry, methods, schema, empty list")
+print("PASS Lua root, origin, isolated retry, modes, profiles, schema, empty list")

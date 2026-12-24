@@ -143,7 +143,7 @@ func rig(t *testing.T) (*manager, *fixture) {
 	dir := t.TempDir()
 	f := &fixture{t: t, kind: "awg", vpn: "wgclient1", mark: "0x1000", number: "1001", neigh: "192.168.9.2 lladdr " + mac1 + " REACHABLE\n192.168.9.3 lladdr 02:00:00:00:00:03 STALE\n192.168.8.9 lladdr 02:00:00:00:00:99 REACHABLE\n192.168.9.23 lladdr 02:00:00:00:00:05 FAILED"}
 	m := &manager{sys: system{run: f.run, conflict: func() bool { return f.conflict }, supported: func() bool { return true }}, file: filepath.Join(dir, "config.json"), boot: "a", fw: firewall{run: f.run, dir: dir, owner: testOwner}}
-	m.status.Config = Settings{Enabled: true, AllLAN: true, Devices: []string{}}
+	m.status.Config = Settings{Enabled: true, AllLAN: true, Devices: []string{}, Mode: "vpn", Profile: "auto"}
 	return m, f
 }
 func TestRecovery(t *testing.T) {
@@ -274,7 +274,7 @@ func TestConfig(t *testing.T) {
 	if err != nil || s.Enabled || s.AllLAN {
 		t.Fatal("unsafe default")
 	}
-	cfg := Settings{Enabled: true, Devices: []string{mac1}}
+	cfg := Settings{Enabled: true, Devices: []string{mac1}, Mode: "vpn", Profile: "auto"}
 	apply := func() Status {
 		data, _ := json.Marshal(map[string]any{"action": "apply", "settings": cfg})
 		return m.request(ctx, data)
@@ -313,7 +313,7 @@ func TestConfig(t *testing.T) {
 	}
 }
 func TestRPC(t *testing.T) {
-	cfg := `{"action":"apply","settings":{"revision":0,"allLAN":true,"devices":[],"enabled":true,"autostart":false}}`
+	cfg := `{"action":"apply","settings":{"revision":0,"allLAN":true,"devices":[],"enabled":true,"autostart":false,"mode":"vpn","profile":"auto"}}`
 	if a, _ := decodeRequest([]byte(cfg)); a != "apply" {
 		t.Fatal("correct request rejected")
 	}
@@ -331,7 +331,7 @@ func TestRules(t *testing.T) {
 		if e != "" {
 			t.Fatal(e)
 		}
-		body := rules(p, testOwner)
+		body := rules(p, testOwner, 0)
 		for _, want := range []string{key + " @flows", back + " @flows", "192.168.9.2 . " + mac1, "ip saddr . ether saddr @bindings", "delete @flows { " + key + " }", signature, "timeout 35s", "timeout 2m; size 512", "11.1.1.1", "0xffff0fff | " + mark} {
 			if !strings.Contains(body, want) {
 				t.Error(want)
@@ -405,7 +405,7 @@ func TestLegacyTunnel(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, err := loadSettings(m.file, "a")
-	if err != nil || !cfg.Enabled || cfg.Revision != 4 || cfg.Devices[0] != mac1 {
+	if err != nil || !cfg.Enabled || cfg.Revision != 4 || cfg.Devices[0] != mac1 || cfg.Mode != "vpn" {
 		t.Fatal(cfg, err)
 	}
 	if next, err := loadSettings(m.file, "b"); err != nil || next.Enabled {

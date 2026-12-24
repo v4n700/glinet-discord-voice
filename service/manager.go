@@ -39,7 +39,7 @@ func (m *manager) stop(why string) {
 	switch why {
 	case "off":
 		m.status.State = "off"
-	case "route", "vpn", "clients", "lan", "policy", "multiple", "reality", "prototype", "mismatch":
+	case "route", "vpn", "wan", "clients", "lan", "policy", "multiple", "reality", "prototype", "mismatch":
 	default:
 		m.status.State = "error"
 	}
@@ -194,13 +194,22 @@ func (m *manager) request(ctx context.Context, data []byte) Status {
 			m.tick(ctx, time.Now())
 			return m.status
 		}
+		switchMode := next.Mode != m.status.Config.Mode
 		if !m.save(next) {
 			if !next.Enabled {
 				m.stop("storage")
 			}
 			return Status{Error: "storage"}
 		}
-		if !next.Enabled {
+		if switchMode {
+			// Remove the previous path before probing a different mode.
+			m.stop("off")
+			m.status.Interface, m.status.Protocol = "", ""
+			if m.dirty {
+				return m.status
+			}
+		}
+		if !next.Enabled && !switchMode {
 			m.stop("off")
 		} else {
 			m.tick(ctx, time.Now())

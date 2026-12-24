@@ -61,6 +61,15 @@ ready() {
     return 1
 }
 absent() { ! nft list tables | grep -qw gl_discord_voice; }
+await_state() {
+    for attempt in $(seq 1 12); do
+        status >/tmp/status
+        if grep -Fq "$1" /tmp/status; then return 0; fi
+        sleep 1
+    done
+    cat /tmp/status
+    return 1
+}
 removed() {
     absent
     for f in /etc/"$name" /etc/init.d/"$name" /var/run/"$name" /etc/rc.d/*"$name" \
@@ -127,6 +136,8 @@ sha=$(sha256sum /tmp/test.ipk | awk '{print $1}')
 sh /install.sh install /tmp/test.ipk "$sha"
 ready
 grep -q '"state":"off"' /tmp/status
+grep -q '"mode":"vpn"' /tmp/status
+grep -q '"profile":"auto"' /tmp/status
 grep -q '"iface":"wgclient1","protocol":"awg"' /tmp/status
 absent
 echo 'After offline refresh'
@@ -135,8 +146,9 @@ plugin_rpc '{"object":"plugins","method":"get_list","args":{"status":1,"limit":8
 grep -q 'glinet-discord-voice' /tmp/list
 grep -q '"uninstallable": true' /tmp/list
 lua /rpc-test.lua /usr/lib/oui-httpd/rpc/glinet-discord-voice-*
+if [ -f /direct.sh ]; then . /direct.sh; exit 1; fi
 step=apply
-/probe '{"action":"apply","settings":{"revision":0,"allLAN":true,"enabled":true,"autostart":true,"devices":[]}}' | tee /tmp/status
+/probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":0,"allLAN":true,"enabled":true,"autostart":true,"devices":[]}}' | tee /tmp/status
 grep -q '"state":"active"' /tmp/status
 /probe
 step=renew
@@ -231,7 +243,7 @@ ip route del 11.0.0.1/32 dev wrong table 1001
 /probe '{"action":"retry","revision":1}' | grep -q '"state":"active"'
 echo 'PASS wrong path detected, withdrawn, retained across restart, explicit retry'
 step=disable
-/probe '{"action":"apply","settings":{"revision":1,"allLAN":true,"enabled":false,"autostart":true,"devices":[]}}' | tee /tmp/status
+/probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":1,"allLAN":true,"enabled":false,"autostart":true,"devices":[]}}' | tee /tmp/status
 grep -q '"state":"off"' /tmp/status
 absent
 /etc/init.d/glinet-discord-voice restart
@@ -239,7 +251,7 @@ ready
 grep -q '"state":"off"' /tmp/status
 absent
 step=remove
-/probe '{"action":"apply","settings":{"revision":2,"allLAN":false,"enabled":true,"autostart":false,"devices":["02:00:00:00:00:03"]}}' | tee /tmp/status
+/probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":2,"allLAN":false,"enabled":true,"autostart":false,"devices":["02:00:00:00:00:03"]}}' | tee /tmp/status
 grep -q '"count":1' /tmp/status
 plugin_rpc '{"object":"plugins","method":"remove_package","args":{"name":"glinet-discord-voice","force":false}}' | tee /tmp/remove
 grep -q 'Removing package glinet-discord-voice' /tmp/remove
@@ -249,7 +261,7 @@ echo 'PASS Plug-ins uninstall'
 step=rollback
 sh /trial.sh trial /tmp/test.ipk "$sha"
 ready
-/probe '{"action":"apply","settings":{"revision":0,"allLAN":true,"enabled":true,"autostart":false,"devices":[]}}' | grep -q '"state":"active"'
+/probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":0,"allLAN":true,"enabled":true,"autostart":false,"devices":[]}}' | grep -q '"state":"active"'
 sleep 21
 removed
 [ -z "$(check_db)" ]
@@ -258,17 +270,26 @@ if [ -f /tmp/previous.ipk ]; then
     step=legacy
     sh /install.sh install /tmp/previous.ipk "$(sha256sum /tmp/previous.ipk | awk '{print $1}')"
     ready
-    /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"],"tunnel":"awg"}}' | grep -q '"state":"active"'
+    if grep -q '"tunnel"' /tmp/status; then
+        /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"],"tunnel":"awg"}}' | grep -q '"state":"active"'
+    else
+        /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | grep -q '"state":"active"'
+    fi
+    cp "/etc/$name/config.json" /tmp/legacy-config
     touch /tmp/wg-mode
     sh /install.sh upgrade /tmp/test.ipk "$sha"
     ready
+    cmp /tmp/legacy-config "/etc/$name/config.json"
     grep -q '"revision":1,"enabled":true,"autostart":true,"allLAN":false,"devices":\["02:00:00:00:00:03"\]' /tmp/status
     grep -q '"state":"active","reason":"","iface":"wgclient1","protocol":"wg"' /tmp/status
-    /probe '{"action":"apply","settings":{"revision":1,"allLAN":false,"enabled":false,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | grep -q '"state":"off"'
+    grep -q '"mode":"vpn"' /tmp/status
+    grep -q '"profile":"auto"' /tmp/status
+    /probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":1,"allLAN":false,"enabled":false,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | grep -q '"state":"off"'
+    grep -q '"mode":"vpn"' "/etc/$name/config.json"
     if grep -q '"tunnel"' "/etc/$name/config.json"; then exit 1; fi
     opkg remove "$name"
     removed
-    echo 'PASS upgrade from manual selection to automatic VPN'
+    echo 'PASS preserved settings and VPN default on upgrade from legacy configuration'
 fi
 trap - EXIT
 echo 'PASS ARM64'

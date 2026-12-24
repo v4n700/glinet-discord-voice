@@ -1,0 +1,58 @@
+Discord Voice 0.4.0-1 | isolated ARM64 laboratory
+GL-MT6000 stock 4.11.5 userspace, OpenWrt armvirt 5.4.238 kernel
+No external NIC, no physical router. Synthetic clients, servers and responses.
+IPK SHA-256 59c7b691fe5b1da69ed1e20f6d3a122a3febd9a126b4694fd27df1c6d14702ef
+
+VOICE_DIRECT=1
+Source port 40123, forced SNAT port 42123, destination port 19335.
+First connection, GENERAL, 4 candidates, 1 Discovery, 6 additional datagrams,
+2 outgoing packets in the matching flow, 1 reply, 1 flow.
+Automatic selection, 3 Discovery requests, 2 replies, 24 additional datagrams.
+First GENERAL request unanswered, ALT selected after 4 s, confirmed and reused.
+Fixed GENERAL, 2 Discovery requests, 1 reply, 12 additional datagrams.
+VOICE_REGRESSION=1
+Four samples at 128 LAN addresses, 2 flows. 129 withdrew the rules.
+LONG_TEST=1 with PREVIOUS_IPK 0.3.0-1, upgrade fixture 0.4.0-2.
+Configuration from 0.3.0-1 retained byte for byte. Default mode vpn, profile auto.
+
+Unique PASS lines from each VM run
+
+[direct]
+PASS Lua root, origin, isolated retry, modes, profiles, schema, empty list
+PASS six additional packets before intact Discovery, same translated IPv4 and ports
+PASS return packet delivered to the original LAN client and port
+PASS media, STUN, malformed Discovery, unselected client and changed MAC unchanged
+PASS direct mode with GENERAL, no VPN and real SNAT
+PASS WAN route loss, withdrawal and clean recovery
+PASS only original Discovery after withdrawal
+PASS direct to VPN, waiting without a tunnel and automatic recovery
+PASS GENERAL timeout, ALT success and reuse for a new server
+PASS VPN to direct, mode retained and automatic profile reset to GENERAL on restart
+PASS auto to fixed GENERAL drops old flows, keeps GENERAL through a missed reply
+PASS changed MAC loses its direct flows and admission while the other device stays active
+PASS direct disable clears flows, queue and rules, re-enable starts fresh
+PASS no package files, private directories, locks or services
+PASS Plug-ins uninstall during direct mode, independent SNAT rules unchanged
+PASS ARM64
+[regression]
+PASS Lua root, origin, isolated retry, modes, profiles, schema, empty list
+PASS earlier policy takes one flow without disrupting the other
+PASS point-to-point local address excluded without breaking LAN
+PASS global policy off withdraws despite a working route, recovery after enabling
+PASS late mark change trips Other, survives procd crash and unrelated Apply, explicit retry succeeds
+PASS 128 verified neighbors, live flows retained, 129 rejected, 128 recovered
+PASS no package files, private directories, locks or services
+PASS additional files preserved, clean reinstall and removal
+PASS ARM64
+[run]
+PASS Lua root, origin, isolated retry, modes, profiles, schema, empty list
+PASS same-version upgrade rejected
+PASS auto AWG to WG, ambiguity withdrawal and AWG recovery
+PASS VPN loss and recovery
+PASS 120s flow and 35s grant expiration
+PASS wrong path detected, withdrawn, retained across restart, explicit retry
+PASS no package files, private directories, locks or services
+PASS Plug-ins uninstall
+PASS timed trial rollback
+PASS preserved settings and VPN default on upgrade from legacy configuration
+PASS ARM64

@@ -40,6 +40,32 @@ func TestRouteMessages(t *testing.T) {
 	if !direct.accepts(lan, 1) || !forward.accepts(vpn, 2) {
 		t.Fatal("valid RTM_NEWROUTE rejected")
 	}
+	wan := packet("4c000000 18000000 02000000 0a000000 02202000 fe000001 00000000 " +
+		"08000f00 fe000000 08000100 cb007111 08000200 c0a8090f 08000400 11000000 " +
+		"08000500 c0000201 08000300 07000000")
+	unmarked := routeQuery{dst: forward.dst, src: client, in: 7, out: 17, table: 254, gateway: [4]byte{192, 0, 2, 1}}
+	if !unmarked.accepts(wan, 2) {
+		t.Fatal("unmarked route via expected WAN gateway rejected")
+	}
+	// Validation must not select the gateway, table or interface in the request.
+	binary.NativeEndian.PutUint32(probe[len(probe)-4:], 0)
+	if !slices.Equal(unmarked.request(2), probe) {
+		t.Fatal("constrained WAN lookup")
+	}
+	for _, i := range []int{32, 56, 64} {
+		b := slices.Clone(wan)
+		b[i] ^= 1
+		if unmarked.accepts(b, 2) {
+			t.Fatalf("wrong WAN route accepted at byte %d", i)
+		}
+	}
+	for _, b := range [][]byte{wan, vpn} {
+		withGateway := append(slices.Clone(b), packet("08000500 c0000201")...)
+		withGateway[0] = byte(len(withGateway))
+		if unmarked.accepts(withGateway, 2) || forward.accepts(withGateway, 2) {
+			t.Fatal("duplicate gateway or gateway on VPN route accepted")
+		}
+	}
 	// Alter size, type, flags, sequence, family, prefix and route type. Also
 	// corrupt the attribute framing and each field identifying the VPN path.
 	for _, i := range []int{0, 4, 6, 8, 16, 17, 23, 28, 32, 40, 48, 56, 64, 72} {

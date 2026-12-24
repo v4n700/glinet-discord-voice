@@ -1,0 +1,9 @@
+[
+  {"name":"GENERAL","steps":[{"blob":"ACTIVE_DISCORD","repeats":6}]},
+  {"name":"ALT","steps":[{"blob":"ACTIVE_DISCORD","repeats":6},{"blob":"quic_google2","repeats":3}]},
+  {"name":"ALT5","steps":[{"blob":"ACTIVE_DISCORD","repeats":6},{"blob":"quic_google3","repeats":1}]},
+  {"name":"ALT12","steps":[{"blob":"stun","repeats":3},{"blob":"ACTIVE_DISCORD","repeats":3}]},
+  {"name":"ALT13","steps":[{"blob":"ACTIVE_DISCORD","repeats":5}]},
+  {"name":"ALT14","steps":[{"blob":"quic_google2","repeats":5},{"blob":"ACTIVE_DISCORD","repeats":2}]},
+  {"name":"FAKE TLS AUTO ALT4","steps":[{"blob":"ACTIVE_DISCORD","repeats":6},{"blob":"quic_google2","repeats":3},{"blob":"quic_google3","repeats":1}]}
+]

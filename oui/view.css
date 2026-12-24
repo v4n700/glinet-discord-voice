@@ -27,7 +27,12 @@
 .dv-page dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; margin-top: 6px; }
 .dv-page dt, .dv-page p, .dv-page small { color: var(--text-weak); line-height: 1.5; }
 .dv-page .dv-actions { justify-content: flex-end; }
+.dv-page .dv-profile { width: 250px; max-width: 100%; }
+.dv-page .dv-profile-result strong { color: var(--text-regular); }
 .dv-page .dv-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (min-width: 760px) {
+    .dv-page .dv-direct { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
 @media (max-width: 759px) {
     .dv-page .dv-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -59,6 +64,7 @@
 @media (max-width: 600px) {
     .dv-page { padding: 12px; }
     .dv-page .dv-section { padding: 12px; gap: 14px; }
+    .dv-page .dv-profile { width: 100%; }
     .dv-page .dv-values { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dv-page .dv-actions > button { margin: 0; }
 }
