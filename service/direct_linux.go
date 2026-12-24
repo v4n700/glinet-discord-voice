@@ -14,6 +14,8 @@ import (
 // A single reader owns both descriptors. No traffic is received on the
 // packet socket (protocol 0). Only nft-selected Discovery enters netlink.
 type linuxQueue struct {
+	worker      *engineWorker
+	engineName  string
 	id          uint16
 	netlink, tx int
 	dst         syscall.SockaddrLinklayer
@@ -31,6 +33,18 @@ func (q *linuxQueue) status(c *Counters) string {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	c.Fakes, c.Profile, c.Confirmed = q.sent, profiles[q.selection.index].Name, q.selection.confirmed
+	if q.worker != nil {
+		if !q.worker.alive() {
+			return "engine"
+		}
+		c.Profile = q.engineName
+		if q.engineName == "auto" {
+			var confirmed bool
+			c.Engine, confirmed = q.worker.choices()
+			c.Confirmed = c.Confirmed && confirmed
+			c.Profile = c.Engine["Discovery"]
+		}
+	}
 	return q.failure
 }
 
@@ -90,10 +104,22 @@ func openDirectQueue(p Path) (directQueue, string) {
 		syscall.Close(q.netlink)
 		return nil, "queue"
 	}
-	q.tx, err = syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
-	if err != nil {
-		syscall.Close(q.netlink)
-		return nil, "direct"
+	if p.Engine {
+		q.worker = startEngine(p.Profile, q.id)
+		if q.worker == nil {
+			syscall.Close(q.netlink)
+			return nil, "engine"
+		}
+		q.engineName = p.Profile
+		// Native selection belongs to Lua. Go only validates Discovery replies.
+		q.selection.fixed = true
+		q.tx = -1
+	} else {
+		q.tx, err = syscall.Socket(syscall.AF_PACKET, syscall.SOCK_DGRAM|syscall.SOCK_CLOEXEC, 0)
+		if err != nil {
+			syscall.Close(q.netlink)
+			return nil, "direct"
+		}
 	}
 	go q.run()
 	return q, ""
@@ -102,7 +128,11 @@ func openDirectQueue(p Path) (directQueue, string) {
 func (q *linuxQueue) run() {
 	defer close(q.done)
 	defer syscall.Close(q.netlink)
-	defer syscall.Close(q.tx)
+	if q.worker != nil {
+		defer q.worker.close()
+	} else {
+		defer syscall.Close(q.tx)
+	}
 	failure := q.readPackets()
 	q.mu.Lock()
 	q.failure = failure
@@ -112,6 +142,7 @@ func (q *linuxQueue) run() {
 func (q *linuxQueue) readPackets() string {
 	var buf [2048]byte
 	paused := false
+	var nextCheck time.Time
 	for {
 		select {
 		case <-q.stop:
@@ -119,6 +150,12 @@ func (q *linuxQueue) readPackets() string {
 		default:
 		}
 		start := time.Now()
+		if q.worker != nil && !start.Before(nextCheck) {
+			if !q.worker.healthy(q.id) {
+				return "engine"
+			}
+			nextCheck = start.Add(time.Second)
+		}
 		b, err := q.receive(buf[:])
 		now := time.Now()
 		if err == syscall.EINTR {
@@ -141,6 +178,7 @@ func (q *linuxQueue) readPackets() string {
 		// After a long pause drain the backlog without sending stale samples.
 		paused = paused || now.Sub(start) >= time.Second
 		failure := ""
+		relay := false
 		select {
 		case <-q.stop:
 			paused = true
@@ -148,11 +186,17 @@ func (q *linuxQueue) readPackets() string {
 		}
 		if !paused {
 			q.mu.Lock()
-			failure = q.handle(ip, now)
+			failure, relay = q.handle(ip, now)
 			q.mu.Unlock()
 		}
 		// No drop verdict, including on an error sending the extra packets.
-		if q.send(acceptPacket(q.id, id)) != nil {
+		verdict := acceptPacket(q.id, id)
+		if relay && q.worker != nil && q.worker.alive() {
+			// Hand off a fully validated, translated Discovery exactly once.
+			// NF_QUEUE_NR | NF_VERDICT_FLAG_QUEUE_BYPASS if the child dies.
+			verdict = packetVerdict(q.id, id, uint32(nativeQueue(q.id))<<16|0x8003)
+		}
+		if q.send(verdict) != nil {
 			return "queue"
 		}
 		if failure != "" {
@@ -161,19 +205,22 @@ func (q *linuxQueue) readPackets() string {
 	}
 }
 
-func (q *linuxQueue) handle(ip []byte, now time.Time) string {
+func (q *linuxQueue) handle(ip []byte, now time.Time) (string, bool) {
 	if isRequest(ip, q.wan) {
 		p := q.selection.request(ip, now)
+		if q.worker != nil {
+			return "", true
+		}
 		// The real datagram is about to leave after SNAT. Send the fixed
 		// samples to that Ethernet gateway without opening a second NAT flow.
 		for _, blob := range p.packets {
 			if err := syscall.Sendto(q.tx, makeFake(ip, blob), syscall.MSG_DONTWAIT, &q.dst); err != nil {
-				return "direct"
+				return "direct", false
 			}
 			q.sent++
 		}
 	} else {
-		q.selection.reply(ip, q.wan, now)
+		return "", q.selection.reply(ip, q.wan, now) && q.engineName == "auto"
 	}
-	return ""
+	return "", false
 }

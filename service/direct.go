@@ -105,8 +105,12 @@ func configureQueue(queue uint16) []byte {
 }
 
 func acceptPacket(queue uint16, id uint32) []byte {
+	return packetVerdict(queue, id, 1)
+}
+
+func packetVerdict(queue uint16, id, verdict uint32) []byte {
 	b := nfMessage(qVerdict, queue, 0)
-	v := binary.BigEndian.AppendUint32(nil, 1) // NF_ACCEPT, no replacement or remarking
+	v := binary.BigEndian.AppendUint32(nil, verdict)
 	return nfAttr(b, 2, binary.BigEndian.AppendUint32(v, id))
 }
 

@@ -69,6 +69,35 @@ for _,profile in ipairs({"auto", "GENERAL", "ALT", "ALT5", "ALT12", "ALT13", "AL
     local applied=codec.decode(sent).settings
     assert(applied.mode=="direct" and applied.profile==profile)
 end
+settings.mode="zapret"
+for _,profile in ipairs({"auto", "GENERAL", "ALT", "ALT2", "ALT3", "ALT4", "ALT5", "ALT6", "ALT7",
+                         "ALT8", "ALT9", "ALT10", "ALT11", "ALT12", "ALT13", "ALT14", "FAKE TLS AUTO",
+                         "FAKE TLS AUTO ALT", "FAKE TLS AUTO ALT2", "FAKE TLS AUTO ALT3", "FAKE TLS AUTO ALT4",
+                         "SIMPLE FAKE", "SIMPLE FAKE ALT", "SIMPLE FAKE ALT2", "EXP"}) do
+    settings.profile=profile
+    assert(rpc.apply(settings).ok)
+    local applied=codec.decode(sent).settings
+    assert(applied.mode=="zapret" and applied.profile==profile)
+end
+sent=nil
+settings.profile=nil
+assert(rpc.apply(settings).error=="invalid")
+for _,bad in ipairs({"AUTO", "ALT1", "ALT15", "EXP ", "SIMPLE FAKE ALT3", "FAKE TLS AUTO ALT5",
+                     "general.bat", "alt11", "ALT11 ", "", false, 1, {}}) do
+    settings.profile=bad
+    assert(rpc.apply(settings).error=="invalid")
+end
+settings.profile="auto"
+settings.engine={Discovery="GENERAL"}
+assert(rpc.apply(settings).error=="invalid")
+settings.engine=nil
+settings.profile="ALT11"
+for _,bad in ipairs({"direct", "vpn", "zapret2", "ZAPRET", "zapret "}) do
+    settings.mode=bad
+    assert(rpc.apply(settings).error=="invalid")
+end
+assert(sent==nil)
+settings.mode="zapret"
 ngx.var.scheme="http"
 ngx.var.http_host="router.test:8080"
 assert(rpc.apply(settings).error=="denied")

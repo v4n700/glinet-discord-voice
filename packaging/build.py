@@ -9,10 +9,13 @@ from pathlib import Path
 import re
 import subprocess
 import tarfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 NAME = 'glinet-discord-voice'
 ARCH = 'aarch64_cortex-a53'
+sys.path.insert(0, str(ROOT))
+from tools.prepare_engine import verified_files
 
 
 def digest(data):
@@ -47,6 +50,13 @@ def build(version, directory):
         raise ValueError('Use x.y.z-N')
     work = ROOT / 'work'
     work.mkdir(exist_ok=True)
+    engine = verified_files()
+    engine_names = list(json.loads(source('service/engine.json')))
+    if (engine_names[:1] != ['GENERAL'] or len(engine_names) > 64 or
+            not all(re.fullmatch(r'[A-Z0-9][A-Z0-9 _-]{0,62}', name) for name in engine_names)):
+        raise ValueError('Invalid zapret2 profile catalog')
+    engine_names.insert(0,'auto')
+    engine['select.lua'] = source('service/select.lua')
     # One reviewed catalog supplies the worker, the panel and the RPC allowlist.
     profiles = json.loads(source('service/profiles.json'))
     names = [entry['name'] for entry in profiles]
@@ -77,14 +87,25 @@ def build(version, directory):
     if rpc.count(b'__PROFILES__') != 1:
         raise ValueError('RPC profile list missing or duplicated')
     rpc = rpc.replace(b'__PROFILES__', ('{' + ','.join(f'["{n}"]=true' for n in names) + '}').encode())
+    if rpc.count(b'__ENGINE_PROFILES__') != 1:
+        raise ValueError('RPC engine list missing or duplicated')
+    rpc = rpc.replace(b'__ENGINE_PROFILES__', ('{' + ','.join(f'["{n}"]=true' for n in engine_names) + '}').encode())
     obj = NAME + '-' + digest(rpc+b'\0'+validator)[:16]
     view = source('oui/view.js')
     for key, value in [(b'__OBJECT__', obj.encode()),(b'__CSS__', digest(css)[:16].encode()),
+                       (b'__ENGINE_PROFILES__', json.dumps(engine_names).encode()),
                        (b'__PROFILES__', json.dumps(names).encode())]:
         if view.count(key) != 1:
             raise ValueError('View token missing or duplicated')
         view = view.replace(key, value)
+    extra = {}
+    for filename, body in engine.items():
+        if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._+-]{0,96}',filename):
+            raise ValueError('Invalid engine file name')
+        folder = 'usr/share/licenses/' if filename.startswith(('LICENSE-', 'NOTICE-')) else 'usr/libexec/'
+        extra[folder + NAME + '/' + filename] = (body,0o755 if filename == 'nfqws2' else 0o644)
     data = archive({
+        **extra,
         'etc/init.d/'+NAME: (source('packaging/init.sh'),0o755),
         'usr/libexec/'+NAME+'/manager': (executable,0o755),
         'usr/share/licenses/'+NAME+'/Flowseal-MIT': (source('service/blobs/LICENSE.md'),0o644),
@@ -102,7 +123,7 @@ Depends: gl-oui-rpc, ip-full, nftables-nojson, amneziawg-tools, wireguard-tools,
 Section: net
 Installed-Size: {len(data)}
 Description: Discord Voice routing for GL.iNet Flint 2 firmware 4.11.5
- Use an existing VPN or experimental direct WAN mode for IPv4 Discord voice.
+ Use an existing VPN for voice or choose experimental direct voice or Discord with zapret2.
 """
     hooks = {k: (source('packaging/'+k),0o755) for k in ('preinst','postinst','prerm','postrm')}
     control = archive({'control': (info.encode(),0o644), **hooks})

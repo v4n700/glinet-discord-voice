@@ -79,7 +79,7 @@ removed() {
              /tmp/glinet-discord-voice-trial; do
         [ ! -e "$f" ] && [ ! -L "$f" ] || { echo "Residual $f"; exit 1; }
     done
-    if pidof manager; then exit 1; fi
+    if pidof manager || pidof nfqws2; then exit 1; fi
     [ -z "$(opkg list-installed "$name")" ]
     for service in "$name" "$name-trial"; do
         registered=$(ubus -t 3 call service list "{\"name\":\"$service\"}")
@@ -146,6 +146,7 @@ plugin_rpc '{"object":"plugins","method":"get_list","args":{"status":1,"limit":8
 grep -q 'glinet-discord-voice' /tmp/list
 grep -q '"uninstallable": true' /tmp/list
 lua /rpc-test.lua /usr/lib/oui-httpd/rpc/glinet-discord-voice-*
+if [ -f /engine.sh ]; then . /engine.sh; exit 1; fi
 if [ -f /direct.sh ]; then . /direct.sh; exit 1; fi
 step=apply
 /probe '{"action":"apply","settings":{"profile":"auto","mode":"vpn","revision":0,"allLAN":true,"enabled":true,"autostart":true,"devices":[]}}' | tee /tmp/status
@@ -270,7 +271,9 @@ if [ -f /tmp/previous.ipk ]; then
     step=legacy
     sh /install.sh install /tmp/previous.ipk "$(sha256sum /tmp/previous.ipk | awk '{print $1}')"
     ready
-    if grep -q '"tunnel"' /tmp/status; then
+    if grep -q '"mode"' /tmp/status; then
+        /probe '{"action":"apply","settings":{"mode":"vpn","profile":"auto","revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | grep -q '"state":"active"'
+    elif grep -q '"tunnel"' /tmp/status; then
         /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"],"tunnel":"awg"}}' | grep -q '"state":"active"'
     else
         /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | grep -q '"state":"active"'

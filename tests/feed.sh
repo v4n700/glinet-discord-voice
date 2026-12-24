@@ -79,7 +79,11 @@ step=feed_previous
 ln -sfn /feed/previous /feed/current
 refresh_feed
 feed_install "$previous"
-/probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | tee /tmp/status
+if opkg compare-versions "$previous" '>=' '0.4.0-1'; then
+    /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"],"mode":"vpn","profile":"auto"}}' | tee /tmp/status
+else
+    /probe '{"action":"apply","settings":{"revision":0,"allLAN":false,"enabled":true,"autostart":true,"devices":["02:00:00:00:00:03"]}}' | tee /tmp/status
+fi
 grep -q '"state":"active"' /tmp/status
 cp "/etc/$name/config.json" /tmp/settings
 step=feed_update_available

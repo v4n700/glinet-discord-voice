@@ -3,12 +3,22 @@
     const object = '__OBJECT__';
     const css = '/views/glinet-discord-voice.css?v=__CSS__';
     const profiles = __PROFILES__;
+    const engineProfiles = __ENGINE_PROFILES__;
+    const engineStages = ['Discovery', 'Media', 'TLS', 'HTTP', 'QUIC', 'Download'];
+    const profilesFor = mode => mode === 'zapret' ? engineProfiles : profiles;
     const profileName = value => value === 'GENERAL' ? 'general.bat' : value;
     const lang = {
         ru: {
             title: 'Discord Voice', off: 'Выключено', active: 'Правила активны', waiting: 'Ожидание', error: 'Ошибка',
             routeVoice: 'Включить Discord Voice', start: 'Включать после перезагрузки', protocol: 'Протокол VPN',
             mode: 'Режим', vpnMode: 'Через VPN', directMode: 'Напрямую',
+            processing: 'Обработка', voiceOnly: 'Только голос', engineMode: 'Discord (zapret2)', engineProfile: 'Профиль zapret2',
+            engineHint: 'Экспериментальный режим. На проводном WAN zapret2 обрабатывает Discord IP Discovery и начало соединений Discord по HTTP, HTTPS и QUIC. Для распознавания домена движок также видит начало соединений с другими сайтами на тех же портах. STUN и маршруты остаются без изменений. Провайдер видит IP-адреса серверов.',
+            engineAuto: 'Для этого WAN плагин подбирает профиль отдельно для каждого типа соединения. Профиль меняется только при повторной попытке Discord. Автоподбор пропускает EXP.',
+            engineExp: 'EXP доступен только вручную. Его правила ограничены соединениями Discord.',
+            stageTitle: 'Профили по типам соединений',
+            engine: 'Движок zapret2 недоступен. Проверьте установку плагина или выберите «Только голос».',
+            voiceTraffic: 'Голосовые пакеты с момента запуска правил',
             directHint: 'Экспериментальный режим. Плагин добавляет пакеты только для Discord IP Discovery через проводной WAN. Маршрут не меняется. Провайдер видит IP-адрес сервера Discord.',
             profile: 'Голосовой профиль', auto: 'Автоподбор (с general.bat)',
             generalHint: 'В general.bat и ALT11 настройки голоса Discord совпадают.',
@@ -54,6 +64,13 @@
             title: 'Discord Voice', off: 'Off', active: 'Rules active', waiting: 'Waiting', error: 'Error',
             routeVoice: 'Enable Discord Voice', start: 'Resume after reboot', protocol: 'VPN protocol',
             mode: 'Mode', vpnMode: 'Via VPN', directMode: 'Direct',
+            processing: 'Processing', voiceOnly: 'Voice only', engineMode: 'Discord (zapret2)', engineProfile: 'zapret2 profile',
+            engineHint: 'Experimental mode. On wired WAN, zapret2 processes Discord IP Discovery and the start of Discord HTTP, HTTPS and QUIC connections. To identify domains, the engine also sees the start of connections to other sites on the same ports. STUN and routes stay unchanged. Your ISP can see the server IP addresses.',
+            engineAuto: 'The plugin selects a separate profile for each connection type on this WAN. It tries another profile only when Discord retries. Auto skips EXP.',
+            engineExp: 'EXP is available only by manual selection. Its rules apply only to Discord connections.',
+            stageTitle: 'Current profiles by connection type',
+            engine: 'The zapret2 engine is unavailable. Check the plugin installation or select Voice only.',
+            voiceTraffic: 'Voice packets since rules started',
             directHint: 'Experimental mode. The plugin sends extra packets only for Discord IP Discovery over wired WAN. Routes stay unchanged. Your ISP can see the Discord server IP address.',
             profile: 'Voice profile', auto: 'Auto (start with general.bat)',
             generalHint: 'The Discord voice settings are identical in general.bat and ALT11.',
@@ -142,8 +159,22 @@
                 // Older versions only supported routing via VPN.
                 if (result.config.mode == null || result.config.mode === '') result.config.mode = 'vpn';
                 if (result.config.profile == null) result.config.profile = 'auto';
-                if (!['vpn', 'direct'].includes(result.config.mode) || !profiles.includes(result.config.profile)) throw Error('unavailable');
+                if (!['vpn', 'direct', 'zapret'].includes(result.config.mode) ||
+                    !profilesFor(result.config.mode).includes(result.config.profile)) throw Error('unavailable');
                 return result;
+            },
+            resetForm(config) {
+                this.form = copy(config);
+                // Remember the inactive profile only while editing. Keep it out of RPC.
+                this._otherProfile = 'auto';
+            },
+            changeMode(mode) {
+                const f = this.form;
+                if (this.busy || this.stale || f.mode === mode) return;
+                if ((mode === 'zapret') !== (f.mode === 'zapret')) {
+                    [f.profile, this._otherProfile] = [this._otherProfile, f.profile];
+                }
+                f.mode = mode;
             },
             async refresh(reset = false) {
                 if (this.busy || this._reading) return;
@@ -157,7 +188,7 @@
                         this.stale = true;
                         return;
                     }
-                    if (reset || !this.dirty) this.form = copy(result.config);
+                    if (reset || !this.dirty) this.resetForm(result.config);
                     this.status = result;
                     this.stale = false;
                     if (reset || ['unavailable', 'denied', result.reason].includes(this.error) ||
@@ -182,7 +213,7 @@
                 this.error = '';
                 try {
                     this.status = await this.rpc(method, args);
-                    if (method === 'apply') this.form = copy(this.status.config);
+                    if (method === 'apply') this.resetForm(this.status.config);
                 } catch (e) {
                     this.error = e.message === 'conflict' ? 'changed' : (Object.hasOwnProperty.call(this.w, e.message) ? e.message : 'unavailable');
                     this.stale = true;
@@ -233,7 +264,15 @@
             if (!status || !f) return h('div', { class: 'dv-page' }, [header, alert || w.loading]);
             const enabled = status.config.enabled;
             // Keep the summary and counters tied to the saved mode during edits.
-            const direct = status.config.mode === 'direct';
+            const direct = status.config.mode !== 'vpn';
+            const engine = status.config.mode === 'zapret';
+            const byStage = engine && status.config.profile === 'auto' && status.counters.engine;
+            const stages = byStage ? engineStages.filter(key => engineProfiles.includes(byStage[key]) &&
+                byStage[key] !== 'auto' && byStage[key] !== 'EXP') : [];
+            const draftDirect = f.mode !== 'vpn';
+            const draftEngine = f.mode === 'zapret';
+            const profileLabel = draftEngine ? w.engineProfile : w.profile;
+            const choices = profilesFor(f.mode);
             const changingPath = f.mode !== status.config.mode || (direct && f.profile !== status.config.profile);
             const reason = direct && status.reason === 'path' ? 'directPath' :
                 direct && status.reason === 'route' ? 'directRoute' : status.reason;
@@ -247,12 +286,12 @@
             }
             for (const mac of f.devices) if (!known.has(mac)) known.set(mac, []);
             const stats = (values, summary = false) => h('dl', {
-                class: ['dv-values', { 'dv-summary': summary, 'dv-direct': !summary && direct }],
+                class: ['dv-values', { 'dv-summary': summary, 'dv-direct': !summary && direct && !engine, 'dv-engine': !summary && engine }],
             }, values.map(([label, value]) =>
                 h('div', { key: label }, [h('dt', w[label]), h('dd', String(value))])));
-            const packetStats = [['candidates', status.counters.candidates], ['discoveries', status.counters.discoveries],
-                direct ? ['fakes', status.counters.fakes ?? 0] : ['marked', status.counters.marked],
-                [direct ? 'viaWAN' : 'sent', status.counters.sent], ['answers', status.counters.answers]];
+            const packetStats = [['candidates', status.counters.candidates], ['discoveries', status.counters.discoveries]];
+            if (!engine) packetStats.push(direct ? ['fakes', status.counters.fakes ?? 0] : ['marked', status.counters.marked]);
+            packetStats.push([direct ? 'viaWAN' : 'sent', status.counters.sent], ['answers', status.counters.answers]);
             if (!direct) packetStats.push(['other', status.counters.other]);
             const selection = f.allLAN ? h('p', w.allHint + ' ' + w.limits) : h('div', { class: 'dv-devices' }, [
                 known.size ? h('GlCheckboxGroup', {
@@ -285,37 +324,47 @@
                     !this.stale && heading(w.applied, h('span', { class: 'dv-saved' }, saved)),
                     !this.stale && canRetry && this.dirty && h('p', w.retryHint),
                     !this.stale && canRetry && button(w.retry, () => this.write('retry', { revision: status.config.revision }), false, locked),
-                    !this.stale && stats([direct ? ['mode', w.directMode] : ['protocol', protocol], ['iface', status.iface || '—'],
+                    !this.stale && stats([engine ? ['processing', w.engineMode] : direct ? ['mode', w.directMode] : ['protocol', protocol], ['iface', status.iface || '—'],
                         ['count', status.count], ['flows', status.counters.flows]], true),
+                    !this.stale && stages.length > 0 && h('div', { class: 'dv-stages' }, [
+                        h('strong', w.stageTitle),
+                        h('dl', stages.map(key => h('div', { key }, [h('dt', key), h('dd', profileName(byStage[key]))]))),
+                    ]),
                     !this.stale && direct && status.counters.profile && h('p', { class: 'dv-profile-result', attrs: { role: 'status' } }, [
-                        h('strong', profileName(status.counters.profile)), ' · ', status.counters.confirmed === true ? w.confirmed : w.unconfirmed,
+                        byStage?.Discovery !== status.counters.profile && [h('strong', profileName(status.counters.profile)), ' · '],
+                        status.counters.confirmed === true ? w.confirmed : w.unconfirmed,
                     ]),
                     !this.stale && !direct && status.protocol === 'wg' && h('p', w.experiment),
                     !this.stale && status.state === 'active' && !status.counters.flows && h('p', w.idle),
                 ])]),
                 h('gl-card', [h('div', { class: 'dv-section' }, [
-                    choice(w.mode, f.mode, v => { f.mode = v; }, [['vpn', w.vpnMode], ['direct', w.directMode]]),
-                    h('p', f.mode === 'direct' ? w.directHint : w.hint),
-                    f.mode === 'direct' && heading(h('label', { attrs: { for: 'dv-profile' } }, w.profile), h('el-select', {
-                        class: 'dv-profile',
-                        attrs: { id: 'dv-profile', placeholder: w.profile, value: f.profile, disabled: locked, size: 'small' },
-                        on: { input: value => { if (!locked && profiles.includes(value)) f.profile = value; } },
-                    }, profiles.map(value => h('ElOption', {
+                    choice(w.mode, draftDirect ? 'direct' : 'vpn', v => {
+                        if ((v === 'direct') !== draftDirect) this.changeMode(v);
+                    }, [['vpn', w.vpnMode], ['direct', w.directMode]]),
+                    draftDirect && choice(w.processing, f.mode, this.changeMode, [['direct', w.voiceOnly], ['zapret', w.engineMode]]),
+                    h('p', draftEngine ? w.engineHint : draftDirect ? w.directHint : w.hint),
+                    draftDirect && heading(h('label', { attrs: { for: 'dv-profile' } }, profileLabel), h('el-select', {
+                        key: f.mode, class: 'dv-profile',
+                        attrs: { id: 'dv-profile', placeholder: profileLabel, value: f.profile, disabled: locked, size: 'small' },
+                        on: { input: value => { if (!locked && choices.includes(value)) f.profile = value; } },
+                    }, choices.map(value => h('ElOption', {
                         key: value, props: { value, label: value === 'auto' ? w.auto : profileName(value) },
                     })))),
                     f.mode === 'direct' && ['auto', 'GENERAL'].includes(f.profile) &&
                         h('p', f.profile === 'auto' ? w.generalHint + ' ' + w.autoHint : w.generalHint),
+                    draftEngine && f.profile === 'auto' && h('p', w.engineAuto),
+                    draftEngine && f.profile === 'EXP' && h('p', w.engineExp),
                     enabled && changingPath && h('p', w.rejoin),
                     toggle(w.start, f.autostart, v => { f.autostart = v; }),
                     choice(w.scope, f.allLAN ? 'all' : 'picked', v => { f.allLAN = v === 'all'; this.error = ''; },
                         [['picked', w.picked], ['all', w.all]]),
                     selection,
                     h('div', { class: 'dv-actions' }, [
-                        button(w.discard, () => { this.form = copy(status.config); this.error = ''; }, false, !this.dirty || locked),
+                        button(w.discard, () => { this.resetForm(status.config); this.error = ''; }, false, !this.dirty || locked),
                         button(w.save, () => this.save(enabled), true, locked || (!this.dirty && status.reason !== 'storage')),
                     ]),
                 ])]),
-                !this.stale && h('gl-card', [h('div', { class: 'dv-section' }, [h('strong', w.traffic), stats(packetStats)])]),
+                !this.stale && h('gl-card', [h('div', { class: 'dv-section' }, [h('strong', engine ? w.voiceTraffic : w.traffic), stats(packetStats)])]),
             ]);
         },
     };

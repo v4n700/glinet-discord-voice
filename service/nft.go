@@ -24,16 +24,17 @@ const (
 )
 
 type Counters struct {
-	Candidates  uint64 `json:"candidates"`
-	Discoveries uint64 `json:"discoveries"`
-	Marked      uint64 `json:"marked"`
-	Sent        uint64 `json:"sent"`
-	Answers     uint64 `json:"answers"`
-	Other       uint64 `json:"other"`
-	Flows       int    `json:"flows"`
-	Fakes       uint64 `json:"fakes"`
-	Profile     string `json:"profile,omitempty"`
-	Confirmed   bool   `json:"confirmed,omitempty"`
+	Candidates  uint64            `json:"candidates"`
+	Discoveries uint64            `json:"discoveries"`
+	Marked      uint64            `json:"marked"`
+	Sent        uint64            `json:"sent"`
+	Answers     uint64            `json:"answers"`
+	Other       uint64            `json:"other"`
+	Flows       int               `json:"flows"`
+	Fakes       uint64            `json:"fakes"`
+	Profile     string            `json:"profile,omitempty"`
+	Confirmed   bool              `json:"confirmed,omitempty"`
+	Engine      map[string]string `json:"engine,omitempty"`
 }
 type batch struct{ strings.Builder }
 
@@ -148,10 +149,13 @@ func (b *batch) directRules(p Plan, queue uint16) {
 	b.line("add chain $T after_nat { type filter hook postrouting priority 300; policy accept; }")
 	b.line("add rule $T after_nat meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 return")
 	b.line("add rule $T after_nat oifname %q ip saddr %s ip protocol udp udp dport %s ct direction original ct status snat ct original ip saddr @active ct original ip saddr . ip daddr . ct original proto-src . udp dport @flows %s jump check_mac", p.VPN, p.WANIP, ports, signature)
-	b.line("add rule $T enqueue limit rate 8/second burst 8 packets queue num %d bypass", queue)
+	b.line("add chain $T discovery_reply { type filter hook prerouting priority -150; policy accept; }")
+	if p.Engine {
+		b.engineRules(p, queue)
+	}
+	b.line("add rule $T enqueue ip protocol udp udp dport %s limit rate 8/second burst 8 packets queue num %d bypass", ports, queue)
 	// Only the matching Discord reply can confirm the candidate. At -150
 	// conntrack is available and the wire ports still match the request.
-	b.line("add chain $T discovery_reply { type filter hook prerouting priority -150; policy accept; }")
 	b.line("add rule $T discovery_reply iifname %q ip daddr %s ip protocol udp udp sport %s ct direction reply ct original ip saddr @active ct original ip saddr . ip saddr . ct original proto-src . udp sport @flows udp length 82 @th,64,32 0x00020046 limit rate 16/second burst 16 packets queue num %d bypass", p.VPN, p.WANIP, ports, queue)
 }
 
@@ -388,7 +392,11 @@ func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func
 		if current.Other != 0 && (fw.previous == nil || fw.previous.Path == p.Path) {
 			return current, "path"
 		}
-		if fw.previous == nil || fw.previous.Path != p.Path || now.Sub(fw.renewed) >= lease-interval {
+		// The native worker also tracks handshakes. Forget them and their
+		// short-lived admission sets when LAN bindings change.
+		if fw.previous == nil || fw.previous.Path != p.Path ||
+			(p.Engine && !slices.Equal(fw.previous.Members, p.Members)) ||
+			now.Sub(fw.renewed) >= lease-interval {
 			if why = fw.remove(ctx); why != "" {
 				return c, why
 			}

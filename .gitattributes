@@ -1,4 +1,5 @@
 * text=auto
+.gitattributes text eol=lf
 *.sh text eol=lf
 *.md text eol=lf
 *.csv text eol=lf
@@ -13,4 +14,5 @@
 *.pub text eol=lf
 service/blobs/*.bin binary
 service/profiles.json text eol=lf
+service/engine.json text eol=lf
 packaging/* text eol=lf

@@ -18,6 +18,7 @@ type Client struct {
 	MAC string `json:"mac"`
 }
 type Path struct {
+	Engine bool
 	// VPN is the checked egress device. In direct mode it is the WAN device.
 	LAN, VPN, Kind, Mark, Table, Link, LANLink string
 	WANIP, Gateway, GatewayMAC, Profile        string
@@ -284,16 +285,17 @@ func (sys system) discover(ctx context.Context, cfg Settings) (plan Plan, device
 	}
 	var path Path
 	var problem string
-	if cfg.Mode != "direct" {
+	if cfg.Mode == "vpn" || cfg.Mode == "" {
 		path, problem = sys.activeVPN(ctx)
 	}
 	addresses, err := sys.run(ctx, "ip", "-o", "-4", "addr", "show")
 	if err != nil {
 		return Plan{Path: path}, nil, commandReason(err, "lan")
 	}
-	if cfg.Mode == "direct" {
+	if cfg.Mode == "direct" || cfg.Mode == "zapret" {
 		path, problem = sys.activeWAN(ctx, addresses, cfg.Enabled)
 		path.Profile = cfg.Profile
+		path.Engine = cfg.Mode == "zapret"
 	}
 	p := Plan{Path: path}
 	lan, clients, reason := sys.lan(ctx, addresses)

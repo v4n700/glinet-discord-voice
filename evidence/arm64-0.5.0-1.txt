@@ -1,0 +1,50 @@
+Discord Voice 0.5.0-1 | isolated ARM64 laboratory
+GL-MT6000 stock 4.11.5 userspace, OpenWrt armvirt 5.4.238 kernel, nft 0.9.6
+QEMU Cortex-A53, -nic none, local veth endpoints, synthetic traffic
+IPK 1885877 bytes, SHA-256 8ba9747d29fa0fd080aa83faf71b7a04b30a62495c62d61029cfbe45f34aa976
+nfqws2 1.0.7 ARM64, SHA-256 ca522241267acc290259bce7ef8c99a2f37c5665d63c9f37226f9d14b9805243
+
+VOICE_ENGINE=1 with PREVIOUS_IPK 0.4.0-1
+PASS GENERAL and ALT11 fixed, first evaluated before expanding the catalog.
+PASS TLS 1.3, local certificate validation and application data both ways.
+     discord.com:443, discord.media:8443, stable.dl2.discordapp.net:443.
+     Negative control other.example:443 on the same address.
+PASS HTTP/80 by Host and plain response.
+PASS QUIC v1 client Initial. GENERAL 1200 bytes, ALT11 1232 bytes.
+     Unrelated name on same address 1200 bytes, no extra datagrams.
+PASS Discovery source port 40123 translated to 42123, destination 19335.
+     Six samples, one original and one matching reply for both profiles.
+     STUN, media, malformed request, unselected client and changed MAC unchanged.
+PASS Automatic selection starts each stage with GENERAL.
+     Retry, version negotiation and wrong QUIC CID did not prevent rotation.
+     QUIC advanced to ALT and retained it after matching response header.
+     Discovery used GENERAL then ALT, retained ALT across four seconds and a new server.
+     Eleven unanswered TLS handshakes followed by two successful ALT11 handshakes.
+     Discovery and QUIC stayed on ALT when TLS reached ALT11.
+PASS SIGSTOP of worker running as UID 65534, rule withdrawal and replacement.
+PASS All 24 fixed selections including restricted EXP via the control socket.
+     Checked queue pair, hashes and order of Discovery samples, single original,
+     reverse NAT and media for every name. Also checked ALT6 Media and Download TLS.
+PASS Disable, re-enable, Plug-ins removal, no leftover queues, workers, files or rules.
+     Independent SNAT table unchanged. Control traffic checked again after uninstall.
+PASS Upgrade from direct ALT kept the configuration byte for byte, no nfqws2 started.
+
+LONG_TEST=1 with PREVIOUS_IPK 0.4.0-1
+PASS 0.5.0-1 to VM-only 0.5.0-2, duplicate version rejected.
+PASS AWG to WG and recovery, loss of VPN, 120s flow and 35s grant expiration.
+PASS Wrong path withdrawal, persistence after restart, explicit retry.
+PASS Plug-ins uninstall, timed trial rollback, clean directories and services.
+PASS Upgrade from 0.4.0-1 preserved VPN settings byte for byte.
+
+VOICE_REGRESSION=1 and VOICE_DIRECT=1
+PASS Earlier policy, late mark conflict, 128 clients and rejection at 129.
+PASS Original voice-only behavior, WAN outage and recovery, MAC changes,
+     automatic and fixed profiles, switching VPN to direct, shutdown and removal.
+
+Local checks
+PASS Reference, profile comparison, pinned inputs, Go tests and vet,
+     generated rule simulation, package inspection and reproducible build.
+PASS Stock OUI 2.7.16 browser tests, Russian 920/360 and English 390 dark.
+
+No physical router, provider or Discord account tested. No complete HTTP/3
+session, audio test, signed 0.5.0-1 bundle or public opkg update in this run.

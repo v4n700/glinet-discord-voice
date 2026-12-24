@@ -2,6 +2,8 @@ local codec = require "cjson.safe"
 local oui = require "oui.rpc"
 local endpoint = "unix:/var/run/glinet-discord-voice/panel.sock"
 local profiles = __PROFILES__
+local engineProfiles = __ENGINE_PROFILES__
+local allowedProfiles = {vpn=profiles, direct=profiles, zapret=engineProfiles}
 local function authorized(write)
     if not ngx.ctx or type(ngx.ctx.sid) ~= "string" or #ngx.ctx.sid == 0 then return false end
     local site = ngx.var.http_sec_fetch_site
@@ -33,8 +35,8 @@ local function request(action, args)
                        revision="number", mode="string", profile="string"}
         for k in pairs(args) do if not types[k] then return invalid end end
         for k, kind in pairs(types) do if type(args[k]) ~= kind then return invalid end end
-        if args.mode ~= "vpn" and args.mode ~= "direct" then return invalid end
-        if not profiles[args.profile] then return invalid end
+        local choices = allowedProfiles[args.mode]
+        if not choices or not choices[args.profile] then return invalid end
         if not revision(args.revision) or #args.devices > 128 then return invalid end
         for k, mac in pairs(args.devices) do
             if type(k) ~= "number" or k < 1 or k > #args.devices or k % 1 ~= 0 or

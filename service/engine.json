@@ -1,0 +1,593 @@
+{
+  "GENERAL": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda"
+    ],
+    "HTTP": [
+      "multisplit:pos=1:seqovl=568:seqovl_pattern=tls_4pda"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero"
+    ]
+  },
+  "ALT": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6",
+      "fake:blob=quic_google2:repeats=3"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=5",
+      "fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:nofake4:ip_id=zero:repeats=5"
+    ],
+    "TLS": [
+      "fake:blob=stun2:tcp_ts=-600000:repeats=6",
+      "fake:blob=tls_google2:tcp_ts=-600000:repeats=6",
+      "fakedsplit:tcp_ts=-600000:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=6",
+      "fakedsplit:tcp_ts=-600000:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=4",
+      "fake:blob=quic_google3:repeats=1",
+      "send:repeats=1:dir=out"
+    ],
+    "Download": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=6",
+      "fakedsplit:pos=1,sld+1,midsld+1:tcp_ts=-600000:seqovl=620:nofake4:ip_id=zero:repeats=5"
+    ]
+  },
+  "ALT2": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google"
+    ],
+    "HTTP": [
+      "multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "multisplit:pos=2:seqovl=652:seqovl_pattern=tls_google:ip_id=zero"
+    ]
+  },
+  "ALT3": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000",
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000"
+    ],
+    "TLS": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=ya.ru:tcp_ts=-600000",
+      "hostfakesplit:host=ya.ru:tcp_ts=-600000"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000",
+      "hostfakesplit:host=ya.ru:tcp_ts=-600000"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero",
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero"
+    ]
+  },
+  "ALT4": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6",
+      "multisplit"
+    ],
+    "TLS": [
+      "fake:blob=stun:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6",
+      "fake:blob=tls_google:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6",
+      "multisplit"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:repeats=6",
+      "multisplit"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=2",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:min=1200:max=1300"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=11",
+      "fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=1000:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6",
+      "multisplit:pos=1,sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero"
+    ]
+  },
+  "ALT5": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6",
+      "fake:blob=quic_google3:repeats=1"
+    ],
+    "Media": [
+      "fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=3",
+      "multidisorder:pos=1,midsld:ip_id=zero"
+    ],
+    "TLS": [
+      "fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=3",
+      "multidisorder:pos=1,midsld:ip_id=zero"
+    ],
+    "HTTP": [
+      "fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=3",
+      "multidisorder:pos=1,midsld:ip_id=zero"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=5",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:min=1200:max=1300"
+    ],
+    "Download": [
+      "fake:blob=tls_google3:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=3",
+      "multidisorder:pos=1,midsld:ip_id=zero"
+    ]
+  },
+  "ALT6": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "HTTP": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero"
+    ]
+  },
+  "ALT7": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3"
+    ],
+    "TLS": [
+      "multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3"
+    ],
+    "HTTP": [
+      "multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6",
+      "quic_upgrade"
+    ],
+    "Download": [
+      "multisplit:pos=2,sld+2,midsld+2,endhost-3:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero"
+    ]
+  },
+  "ALT8": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "TLS": [
+      "fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "fake:blob=fake_default_tls:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+    ]
+  },
+  "ALT9": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:repeats=4"
+    ],
+    "TLS": [
+      "hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"
+    ],
+    "HTTP": [
+      "hostfakesplit:host=ozon.ru:tcp_ts=-600000:tcp_md5:repeats=4"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=4:ip_id=zero",
+      "fake:blob=quic_google3:repeats=1:ip_id=zero",
+      "send:repeats=1:dir=out:ip_id=zero"
+    ],
+    "Download": [
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=4"
+    ]
+  },
+  "ALT10": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=6"
+    ],
+    "TLS": [
+      "fake:blob=stun:tcp_ts=-600000:repeats=6",
+      "fake:blob=tls_4pda:tcp_ts=-600000:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "fake:blob=tls_google:tcp_ts=-600000:ip_id=zero:repeats=6"
+    ]
+  },
+  "ALT11": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "fake:blob=stun2:tcp_ts=-600000:repeats=8",
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=661:seqovl_pattern=tls_sferum"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=661:seqovl_pattern=tls_sferum"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=4",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:min=1200:max=1300"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+      "multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero"
+    ]
+  },
+  "ALT12": {
+    "Discovery": [
+      "fake:blob=stun:repeats=3",
+      "fake:blob=ACTIVE_DISCORD:repeats=3"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "fake:blob=stun:tcp_ts=-600000:repeats=8",
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=661:seqovl_pattern=tls_sferum"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=661:seqovl_pattern=tls_sferum"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=11"
+    ],
+    "Download": [
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero"
+    ]
+  },
+  "ALT13": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=5"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=7",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5",
+      "fake:blob=stun2:tcp_ts=-600000:repeats=5",
+      "hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sochi_park:tcp_ts=-600000:repeats=5",
+      "hostfakesplit:host=mail.ru:tcp_ts=-600000:repeats=5"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=5",
+      "quic_upgrade"
+    ],
+    "Download": [
+      "hostfakesplit:host=www.google.com:midhost=midsld-1:tcp_ts=-600000:ip_id=zero:repeats=4"
+    ]
+  },
+  "ALT14": {
+    "Discovery": [
+      "fake:blob=quic_google2:repeats=5",
+      "fake:blob=ACTIVE_DISCORD:repeats=2"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "multidisorder:pos=1,midsld"
+    ],
+    "TLS": [
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3",
+      "fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6",
+      "multidisorder:pos=1,midsld"
+    ],
+    "HTTP": [
+      "fake:blob=stun2:tcp_seq=-10000:tcp_ack=-66000:repeats=3",
+      "fake:blob=tls_sochi_park:tcp_seq=-10000:tcp_ack=-66000:repeats=6",
+      "multidisorder:pos=1,midsld"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=6",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:min=1200:max=1300"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=7",
+      "multidisorder:pos=1,sld+2,midsld+2,endhost-3:ip_id=zero"
+    ]
+  },
+  "FAKE TLS AUTO": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6",
+      "fake:blob=quic_google2:repeats=3"
+    ],
+    "Media": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "multidisorder:pos=1,midsld"
+    ],
+    "TLS": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "multidisorder:pos=1,midsld"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "multidisorder:pos=1,midsld"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=2",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:pattern=zero4:min=1200:max=1300"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=11",
+      "multidisorder:pos=1,midsld:ip_id=zero"
+    ]
+  },
+  "FAKE TLS AUTO ALT": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
+      "fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
+    ],
+    "TLS": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
+      "fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8",
+      "fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=8"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=3:ip_id=zero",
+      "fake:blob=quic_google3:repeats=2:ip_id=zero",
+      "send:repeats=1:dir=out:ip_id=zero"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=5",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=8",
+      "fakedsplit:pos=1,sld+2,midsld-1:nofake4:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+    ]
+  },
+  "FAKE TLS AUTO ALT2": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=10000000:tcp_ack=-66000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=11"
+    ],
+    "Download": [
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=10000000:tcp_ack=-66000:ip_id=zero:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google:ip_id=zero"
+    ]
+  },
+  "FAKE TLS AUTO ALT3": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=zero_byte:tcp_ts=-600000:ip_id=zero:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=tls_google2"
+    ],
+    "TLS": [
+      "fake:blob=zero_byte:tcp_ts=-600000:ip_id=zero:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=tls_google2"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=tls_google2"
+    ],
+    "QUIC": [
+      "fake:blob=quic_rutube:repeats=5",
+      "quic_upgrade"
+    ],
+    "Download": [
+      "fake:blob=zero_byte:tcp_ts=-600000:ip_id=zero:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_ts=-600000:ip_id=zero:repeats=7",
+      "multisplit:pos=1,midsld-1,endhost-1:seqovl=717:seqovl_pattern=tls_google2:ip_id=zero"
+    ]
+  },
+  "FAKE TLS AUTO ALT4": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6",
+      "fake:blob=quic_google2:repeats=3",
+      "fake:blob=quic_google3"
+    ],
+    "Media": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
+      "multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero"
+    ],
+    "TLS": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "multidisorder:pos=1,midsld"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=-10000:tcp_ack=-66000:repeats=11",
+      "multidisorder:pos=1,midsld"
+    ],
+    "QUIC": [
+      "fake:blob=quic_rutube:repeats=5",
+      "quic_upgrade"
+    ],
+    "Download": [
+      "fake:blob=zero4:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=6",
+      "fake:blob=fake_default_tls:tls_mod=rnd,dupsid,sni=www.google.com:tcp_seq=-10000:tcp_ack=-66000:ip_id=zero:repeats=5",
+      "multisplit:pos=sld,sld+3,endhost-1:seqovl=600:seqovl_pattern=tls_google3:ip_id=zero"
+    ]
+  },
+  "SIMPLE FAKE": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=6"
+    ],
+    "TLS": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero"
+    ]
+  },
+  "SIMPLE FAKE ALT": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "TLS": [
+      "fake:blob=stun2:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6",
+      "fake:blob=tls_google:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "fake:blob=tls_google:tcp_seq=2:tcp_ack=-66000:tcp_ts_up:ip_id=zero:repeats=6"
+    ]
+  },
+  "SIMPLE FAKE ALT2": {
+    "Discovery": [
+      "fake:blob=ACTIVE_DISCORD:repeats=6"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=6"
+    ],
+    "TLS": [
+      "fake:blob=stun2:tcp_ts=-600000:repeats=6",
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=6"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=6"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google:repeats=6"
+    ],
+    "Download": [
+      "fake:blob=tls_google:tcp_ts=-600000:ip_id=zero:repeats=6"
+    ]
+  },
+  "EXP": {
+    "Discovery": [
+      "fake:blob=quic_google2:repeats=6",
+      "fake:blob=quic_google3:repeats=1",
+      "udplen:increment=32:min=1200:max=1300"
+    ],
+    "Media": [
+      "fake:blob=tls_google:tcp_ts=-600000:repeats=8",
+      "multisplit:pos=1:seqovl=681:seqovl_pattern=tls_google"
+    ],
+    "TLS": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=4",
+      "multisplit:pos=1:seqovl=480:seqovl_pattern=stun2"
+    ],
+    "HTTP": [
+      "fake:blob=tls_sferum:tcp_ts=-600000:repeats=4",
+      "multisplit:pos=1:seqovl=480:seqovl_pattern=stun2"
+    ],
+    "QUIC": [
+      "fake:blob=quic_google2:repeats=4:ip_id=zero",
+      "fake:blob=quic_google3:repeats=1:ip_id=zero",
+      "send:repeats=1:dir=out:ip_id=zero"
+    ],
+    "Download": [
+      "hostfakesplit:host=www.google.com:tcp_ts=-600000:ip_id=zero"
+    ]
+  }
+}

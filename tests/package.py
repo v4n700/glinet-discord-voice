@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import tarfile
+import sys
 
 root = Path(__file__).resolve().parents[1]
 version = (root/'packaging/version').read_text().strip()
@@ -37,7 +38,15 @@ for name, (mode, body) in control.items():
         assert mode == 0o755 and b'\r' not in body and body.startswith(b'#!/bin/sh\n')
         assert b'IPKG_INSTROOT' in body
 data = unpack(outer['data.tar.gz'][1])
-assert len(data) == 9
+sys.path.insert(0, str(root))
+from tools.prepare_engine import verified_files
+engine = verified_files()
+engine["select.lua"]=(root/"service/select.lua").read_bytes()
+assert len(data) == 9 + len(engine)
+for filename, body in engine.items():
+    folder = 'usr/share/licenses/' if filename.startswith(('LICENSE-', 'NOTICE-')) else 'usr/libexec/'
+    assert data[folder+'glinet-discord-voice/'+filename] == (0o755 if filename == 'nfqws2' else 0o644,body)
+assert engine['nfqws2'][:6] == b'\x7fELF\x02\x01' and engine['nfqws2'][18:20] == b'\xb7\x00'
 name = 'glinet-discord-voice'
 assert data['usr/share/licenses/'+name+'/Flowseal-MIT'] == (0o644, (root/'service/blobs/LICENSE.md').read_bytes())
 for path in ('etc/init.d/'+name,'usr/libexec/'+name+'/manager'):
@@ -56,7 +65,10 @@ assert b'__CSS__' not in view and b'__OBJECT__' not in view
 profiles = ['auto'] + [p['name'] for p in json.loads((root/'service/profiles.json').read_text())]
 assert json.dumps(profiles).encode() in view
 assert all(f'["{name}"]=true'.encode() in rpc for name in profiles)
-assert b'__PROFILES__' not in rpc + view
+engine_names = ['auto'] + list(json.loads((root/'service/engine.json').read_text()))
+assert json.dumps(engine_names).encode() in view
+assert all(f'["{name}"]=true'.encode() in rpc for name in engine_names)
+assert b'__PROFILES__' not in rpc + view and b'__ENGINE_PROFILES__' not in rpc + view
 (root/'work').mkdir(exist_ok=True)
 (root/'work/view.js').write_bytes(view)
 (root/'work/view.css').write_bytes(css)

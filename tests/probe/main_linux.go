@@ -22,8 +22,17 @@ func main() {
 	}
 	if len(os.Args) == 2 {
 		switch os.Args[1] {
+		case "engine-tls-selection":
+			checkTLSSelection()
+			return
+		case "engine-catalog":
+			checkCatalog()
+			return
 		case "direct", "plain", "auto", "fixed":
 			checkWAN(os.Args[1])
+			return
+		case "engine-GENERAL", "engine-ALT11", "engine-auto", "engine-off":
+			checkEngine(os.Args[1][len("engine-"):])
 			return
 		}
 		c, err := net.DialTimeout("unix", "/var/run/glinet-discord-voice/panel.sock", time.Second)

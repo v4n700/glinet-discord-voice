@@ -16,10 +16,11 @@ feed = os.environ.get('VOICE_FEED')
 bundle = os.environ.get('VOICE_BUNDLE')
 regression = os.environ.get('VOICE_REGRESSION')
 direct = os.environ.get('VOICE_DIRECT')
+engine = os.environ.get('VOICE_ENGINE')
 variants = [name for name, enabled in (('feed',feed), ('bundle',bundle),
-                                      ('regression',regression), ('direct',direct)) if enabled]
+                                      ('regression',regression), ('direct',direct), ('engine',engine)) if enabled]
 if len(variants) > 1:
-    raise ValueError('Run the feed, regression, direct and ZIP checks separately')
+    raise ValueError('Run the feed, regression, direct, engine and ZIP checks separately')
 kind = variants[0] if variants else 'run'
 image = bytearray()
 files = {}
@@ -84,8 +85,11 @@ add('/rpc-test.lua',(ROOT/'tests/rpc.lua').read_bytes())
 if os.environ.get('LONG_TEST'):
     add('/long-test')
 add('/init', (ROOT/'tests/lab.sh').read_bytes())
-if direct or regression:
+if direct or regression or engine:
     add(f'/{kind}.sh',(ROOT/f'tests/{kind}.sh').read_bytes())
+if engine:
+    add('/engine.json',(ROOT/'service/engine.json').read_bytes(),0o100644)
+    add('/engine-catalog.sh',(ROOT/'tests/engine-catalog.sh').read_bytes())
 if kind == 'run':
     upgrade = WORK/'upgrade'/f'glinet-discord-voice_{upgrade_version}_aarch64_cortex-a53.ipk'
     add('/tmp/upgrade.ipk', upgrade.read_bytes())

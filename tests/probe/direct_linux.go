@@ -110,6 +110,7 @@ func checkWAN(mode string) {
 		connect(5, general, false)
 		time.Sleep(4 * time.Second)
 		connect(4, alt, true)
+		time.Sleep(4 * time.Second)
 		connect(6, alt, true)
 	case "plain":
 		connect(1, nil, false)

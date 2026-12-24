@@ -10,6 +10,7 @@ import tarfile
 import tempfile
 import zipfile
 from build import ARCH, NAME, build
+import engine_sources
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'work/release'
@@ -65,8 +66,12 @@ index = (header + f'Filename: {ipk.name}\nSize: {ipk.stat().st_size}\nSHA256sum:
          + 'Description: ' + description.rstrip() + '\n\n').encode()
 output('Packages', index)
 output('Packages.gz', gzip.compress(index, mtime=0))
+# Keep corresponding upstream sources available next to both public downloads
+# without inflating the IPK or requiring storage on the router.
+sources = engine_sources.bundle()
+sources_name = engine_sources.NAME
 metadata('provenance.json', dict(commit=commit, tag=tag, target='GL-MT6000 4.11.5', manager_sha256=digest(manager),
-                                 artifacts=dict(payload)))
+                                 engine_sources={sources_name: digest(sources)}, artifacts=dict(payload)))
 metadata('versions.json', dict(feed=source, versions=[dict(version=version, url=base, packages_sha256=payload['Packages'],
                                              provenance_sha256=payload['provenance.json'])]))
 output('SHA256SUMS', ''.join(f'{payload[k]}  {k}\n' for k in sorted(payload)).encode())
@@ -78,13 +83,16 @@ if args.stage == 'zip':
     signatures = [x + '.sig' for x in ('Packages', 'provenance.json', 'versions.json', 'SHA256SUMS')]
     # Never copy a working directory wholesale into the public feed.
     allowed = sorted([*payload, *signatures])
-    if any(entry.name not in allowed or not entry.is_file() or entry.is_symlink() for entry in stage.iterdir()):
+    if any(entry.name not in [*allowed, sources_name] or not entry.is_file() or entry.is_symlink() for entry in stage.iterdir()):
         raise ValueError('Unexpected files in the channel staging directory')
     with zipfile.ZipFile(path, 'w') as archive:
         for name in allowed:
             data = (OUT / name).read_bytes()
             archive.writestr(zipfile.ZipInfo('discord-voice/' + name), data)
             (stage / name).write_bytes(data)
+    for directory in (OUT, ROOT/'dist', stage):
+        (directory / sources_name).write_bytes(sources)
+    print(sources_name, digest(sources))
     (ROOT/'dist'/path.name).write_bytes(path.read_bytes())
     print(path.name, digest(path.read_bytes()))
     print('Local feed:', stage)

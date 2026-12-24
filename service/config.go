@@ -43,7 +43,11 @@ func validMAC(s string) bool {
 	return err == nil && m[0]&1 == 0
 }
 func (s Settings) valid() bool {
-	if (s.Mode != "vpn" && s.Mode != "direct") || !validProfile(s.Profile) {
+	if s.Mode == "zapret" {
+		if !engineProfile(s.Profile) {
+			return false
+		}
+	} else if (s.Mode != "vpn" && s.Mode != "direct") || !validProfile(s.Profile) {
 		return false
 	}
 	if len(s.Devices) > maxClients || s.AllLAN && len(s.Devices) != 0 || s.Enabled && !s.AllLAN && len(s.Devices) == 0 {
