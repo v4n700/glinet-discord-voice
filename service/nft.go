@@ -59,10 +59,14 @@ func (b *batch) bind(old, current []Client) {
 	}
 	if !slices.Equal(old, current) {
 		if len(old) > 0 {
-			b.line("flush chain $T identify")
+			b.line("flush set $T bindings")
 		}
-		for _, c := range current {
-			b.line("add rule $T identify ether saddr %s ip saddr %s goto classify", c.MAC, c.IP)
+		if len(current) > 0 {
+			pairs := make([]string, len(current))
+			for i, c := range current {
+				pairs[i] = c.IP + " . " + c.MAC
+			}
+			b.line("add element $T bindings { %s }", strings.Join(pairs, ", "))
 		}
 	}
 }
@@ -71,26 +75,32 @@ func rules(p Plan, owner string) string {
 	b.line("create table $T")
 	b.line("add chain $T %s", owner)
 	b.line("add set $T active { type ipv4_addr; flags timeout; }")
+	b.line("add set $T bindings { type ipv4_addr . ether_addr; }")
 	b.line("add set $T flows { type ipv4_addr . ipv4_addr . inet_service . inet_service; flags dynamic,timeout; timeout 2m; size 512; }")
 	b.line("add chain $T before_route { type filter hook prerouting priority -145; policy accept; }")
-	b.line("add chain $T identify")
 	b.line("add chain $T classify")
+	b.line("add chain $T relinquish")
 	b.line("add chain $T via_vpn")
 	b.line("add chain $T count_path { type filter hook forward priority 5; policy accept; }")
 	b.line("add chain $T count_sent")
 	b.bind(nil, p.Members)
-	b.line("add rule $T before_route iifname %q ip saddr @active ip protocol udp udp dport %s counter jump identify", p.LAN, ports)
+	b.line("add rule $T before_route iifname %q ip protocol udp udp dport %s ip saddr @active ip saddr . ether saddr @bindings counter jump classify", p.LAN, ports)
 	b.line("add rule $T classify ip daddr %s return", special)
 	for _, local := range strings.Fields(p.Local) {
 		b.line("add rule $T classify ip daddr %s return", local)
 	}
-	b.line("add rule $T classify meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 meta mark & 0x0000f000 != %s return", p.Mark)
+	// Relinquish this tuple only. A foreign mark already present on input
+	// takes precedence. Later packets need a fresh Discovery to rejoin.
+	b.line("add rule $T classify meta mark & 0x0000f000 != 0 meta mark & 0x0000f000 != 0x8000 meta mark & 0x0000f000 != %s goto relinquish", p.Mark)
+	b.line("add rule $T relinquish ip protocol udp %s @flows delete @flows { %s }", key, key)
 	b.line("add rule $T classify ip protocol udp %s @flows goto via_vpn", key)
 	b.line("add rule $T classify ip protocol udp %s counter goto via_vpn", signature)
 	b.line("add rule $T via_vpn ip protocol udp update @flows { %s timeout 2m }", key)
 	// Never steer just the first packet if the set is full.
 	b.line("add rule $T via_vpn ip protocol udp %s @flows counter meta mark set meta mark & 0xffff0fff | %s", key, p.Mark)
-	b.line("add rule $T count_path iifname %q ip saddr @active ip protocol udp udp dport %s %s @flows jump count_sent", p.LAN, ports, key)
+	// Recheck the pair. Do not rely on the current mark here: a later hook
+	// can overwrite it after classification and send a marked packet astray.
+	b.line("add rule $T count_path iifname %q ip protocol udp udp dport %s ip saddr @active ip saddr . ether saddr @bindings %s @flows jump count_sent", p.LAN, ports, key)
 	b.line("add rule $T count_sent oifname %q counter", p.VPN)
 	b.line("add rule $T count_sent oifname != %q counter", p.VPN)
 	b.line("add rule $T count_path iifname %q ip daddr @active ip protocol udp udp sport %s %s @flows counter", p.VPN, ports, back)
@@ -152,10 +162,11 @@ func parseStats(list string) (Counters, [][]string, bool) {
 }
 
 type firewall struct {
-	run        command
-	dir, owner string
-	previous   *Plan
-	renewed    time.Time
+	run          command
+	dir, owner   string
+	previous     *Plan
+	renewed      time.Time
+	beforeRemove func(*Plan, Counters)
 }
 
 func (fw *firewall) inspect(ctx context.Context) (string, string, bool) {
@@ -206,10 +217,17 @@ func (fw *firewall) apply(ctx context.Context, input string, verify func() strin
 	return ""
 }
 func (fw *firewall) remove(ctx context.Context) string {
+	last := fw.previous
 	fw.previous = nil
 	raw, why, _ := fw.inspect(ctx)
 	if why != "" || raw == "" {
 		return why
+	}
+	// A crash or a failed discovery may lead straight to cleanup, without sync.
+	if fw.beforeRemove != nil {
+		if c, _, ok := parseStats(raw); ok && c.Other != 0 {
+			fw.beforeRemove(last, c)
+		}
 	}
 	var b batch
 	b.guard(fw.owner)
@@ -233,29 +251,36 @@ func (fw *firewall) renew(ctx context.Context, old, next []Client, verify func()
 
 // Withdraw departed MAC/IP pairs before reading their last tuples. Keep other
 // calls intact, even when a DHCP address is immediately reused by a new MAC.
-func (fw *firewall) rebind(ctx context.Context, old, next []Client, verify func() string) string {
+func (fw *firewall) rebind(ctx context.Context, old, next []Client, verify func() string) (Counters, string) {
 	var keep []Client
+	current := make(map[Client]bool, len(next))
+	for _, c := range next {
+		current[c] = true
+	}
 	removed := map[string]bool{}
 	for _, c := range old {
-		if slices.Contains(next, c) {
+		if current[c] {
 			keep = append(keep, c)
 		} else {
 			removed[c.IP] = true
 		}
 	}
 	if len(removed) == 0 {
-		return fw.renew(ctx, old, next, verify)
+		return Counters{}, fw.renew(ctx, old, next, verify)
 	}
 	if why := fw.renew(ctx, old, keep, verify); why != "" {
-		return why
+		return Counters{}, why
 	}
 	raw, why, _ := fw.inspect(ctx)
 	if why != "" {
-		return why
+		return Counters{}, why
 	}
 	stats, flows, ok := parseStats(raw)
-	if !ok || stats.Other != 0 {
-		return "path"
+	if !ok {
+		return Counters{}, "counters"
+	}
+	if stats.Other != 0 {
+		return stats, "path"
 	}
 	var b batch
 	b.guard(fw.owner)
@@ -266,7 +291,13 @@ func (fw *firewall) rebind(ctx context.Context, old, next []Client, verify func(
 		}
 	}
 	b.bind(keep, next)
-	return fw.apply(ctx, b.String(), verify)
+	why = fw.apply(ctx, b.String(), verify)
+	// We have already revoked the old pairs. Do not retry against a stale
+	// snapshot or grant a recycled address before the tuple purge commits.
+	if why == "members" {
+		why = "route"
+	}
+	return Counters{}, why
 }
 func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func() string) (Counters, string) {
 	var c Counters
@@ -282,19 +313,20 @@ func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func
 		if !ok {
 			return c, "counters"
 		}
+		if current.Other != 0 && (fw.previous == nil || fw.previous.Path == p.Path) {
+			return current, "path"
+		}
 		if fw.previous == nil || fw.previous.Path != p.Path || now.Sub(fw.renewed) >= lease-interval {
 			if why = fw.remove(ctx); why != "" {
 				return c, why
 			}
 			raw = ""
-		} else if current.Other != 0 {
-			return current, "path"
 		}
 	}
 	if raw == "" {
 		why = fw.apply(ctx, rules(p, fw.owner), verify)
 	} else {
-		why = fw.rebind(ctx, fw.previous.Members, p.Members, verify)
+		c, why = fw.rebind(ctx, fw.previous.Members, p.Members, verify)
 	}
 	if why != "" {
 		return c, why
@@ -315,12 +347,23 @@ func (fw *firewall) sync(ctx context.Context, p Plan, now time.Time, verify func
 	return c, ""
 }
 func (fw *firewall) recoverFiles() error {
-	for _, pattern := range []string{"batch-*", ".write-*"} {
-		names, _ := filepath.Glob(filepath.Join(fw.dir, pattern))
-		for _, name := range names {
-			if err := os.Remove(name); err != nil {
-				return err
-			}
+	return recoverTemps(fw.dir, true)
+}
+
+var temporary = regexp.MustCompile(`^(\.write-|batch-)[0-9]{1,10}$`)
+
+func recoverTemps(dir string, batches bool) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if !temporary.MatchString(name) || !batches && !strings.HasPrefix(name, ".write-") || !entry.Type().IsRegular() {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil {
+			return err
 		}
 	}
 	return nil

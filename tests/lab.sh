@@ -81,14 +81,29 @@ removed() {
 if [ -d /tmp/discord-voice ]; then
     step=bundle
     cd /tmp/discord-voice
+    for item in Packages provenance.json versions.json SHA256SUMS; do
+        usign -V -m "$item" -x "$item.sig" -p discord-voice.pub
+        echo "PASS signature $item"
+    done
+    sha256sum -c SHA256SUMS
     sh setup.sh check
     cp install.sh /tmp/installer-copy
     echo '# changed' >>install.sh
     if sh setup.sh check; then exit 1; fi
     cp /tmp/installer-copy install.sh
+    key=/etc/opkg/keys/d577514fcaf7afff
+    [ ! -e "$key" ]
+    sh setup.sh trust-source
+    sh setup.sh trust-source
+    cmp "$key" discord-voice.pub
+    sh setup.sh remove-trust
+    sh setup.sh remove-trust
+    [ ! -e "$key" ]
+    echo 'PASS explicit trust and removal, idempotent and separate from install'
     sh setup.sh install
     ready
     grep -q '"state":"off"' /tmp/status
+    [ ! -e "$key" ]
     cd /
     opkg remove "$name"
     removed
@@ -99,12 +114,6 @@ if [ -d /tmp/discord-voice ]; then
     sleep 1
     reboot -f
 fi
-sha=$(sha256sum /tmp/test.ipk | awk '{print $1}')
-sh /install.sh install /tmp/test.ipk "$sha"
-ready
-grep -q '"state":"off"' /tmp/status
-grep -q '"iface":"wgclient1","protocol":"awg"' /tmp/status
-absent
 check_db() {
     sqlite3 /tmp/plugins.db "select name,version,status from plugins where name='glinet-discord-voice';"
 }
@@ -113,6 +122,13 @@ plugin_rpc() {
     printf '%s' "$1" | REQUEST_METHOD=POST REQUEST_URI=/rpc SCRIPT_NAME=/cgi-bin/glc CONTENT_TYPE=application/json CONTENT_LENGTH="${#1}" /www/cgi-bin/glc
     echo
 }
+if [ -f /feed.sh ]; then . /feed.sh; exit 1; fi
+sha=$(sha256sum /tmp/test.ipk | awk '{print $1}')
+sh /install.sh install /tmp/test.ipk "$sha"
+ready
+grep -q '"state":"off"' /tmp/status
+grep -q '"iface":"wgclient1","protocol":"awg"' /tmp/status
+absent
 echo 'After offline refresh'
 check_db
 plugin_rpc '{"object":"plugins","method":"get_list","args":{"status":1,"limit":8,"page":1,"search_condition":"glinet-discord-voice"}}' | tee /tmp/list
@@ -127,6 +143,7 @@ step=renew
 sleep 6
 status | tee /tmp/status
 grep -q '"discoveries":2,"marked":4,"sent":4,"answers":2,"other":0,"flows":2' /tmp/status
+if [ -f /regression.sh ]; then . /regression.sh; exit 1; fi
 step=dhcp
 ip neigh replace 192.168.9.2 lladdr 02:00:00:00:00:04 nud permanent dev br-lan
 sleep 6
@@ -134,6 +151,9 @@ status | tee /tmp/status
 grep -q '"flows":1' /tmp/status
 nft -n list set ip gl_discord_voice flows | grep -q '192.168.9.3'
 step=upgrade
+if sh /install.sh upgrade /tmp/test.ipk "$sha" >/tmp/equal 2>&1; then exit 1; fi
+grep -q 'Expected an older version' /tmp/equal
+echo 'PASS same-version upgrade rejected'
 sh /install.sh upgrade /tmp/upgrade.ipk "$(sha256sum /tmp/upgrade.ipk | awk '{print $1}')"
 ready
 grep -q '"state":"active"' /tmp/status
@@ -168,8 +188,19 @@ echo 'PASS VPN loss and recovery'
 step=crash
 if [ -f /long-test ]; then
     /probe
-    sleep 124
-    status | tee /tmp/status
+    sleep 6
+    status | grep -q '"flows":1'
+    # Check the kernel first. A cached status may predate TTL expiry by a poll.
+    sleep 115
+    nft -n list set ip gl_discord_voice flows >/tmp/expired
+    if grep -q 'elements =' /tmp/expired; then cat /tmp/expired; exit 1; fi
+    for i in $(seq 1 8); do
+        status >/tmp/status
+        if grep -q '"flows":0' /tmp/status; then break; fi
+        sleep 1
+    done
+    cat /tmp/status
+    grep -q '"state":"active"' /tmp/status
     grep -q '"flows":0' /tmp/status
     kill -STOP "$(pidof manager)"
     sleep 36
@@ -190,8 +221,15 @@ status | tee /tmp/status
 grep -q '"reason":"path"' /tmp/status
 grep -q '"other":2,"flows":0' /tmp/status
 absent
+/etc/init.d/glinet-discord-voice restart
+ready
+grep -q '"reason":"path"' /tmp/status
+grep -q '"other":2,"flows":0' /tmp/status
+absent
 ip route del 11.0.0.1/32 dev wrong table 1001
-echo 'PASS wrong path detected and withdrawn'
+/probe '{"action":"retry","revision":0}' | grep -q '"error":"invalid"'
+/probe '{"action":"retry","revision":1}' | grep -q '"state":"active"'
+echo 'PASS wrong path detected, withdrawn, retained across restart, explicit retry'
 step=disable
 /probe '{"action":"apply","settings":{"revision":1,"allLAN":true,"enabled":false,"autostart":true,"devices":[]}}' | tee /tmp/status
 grep -q '"state":"off"' /tmp/status

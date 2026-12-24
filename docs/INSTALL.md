@@ -1,10 +1,45 @@
-# Установка Discord Voice 0.2.0-1
+# Установка Discord Voice 0.3.0-1
 
-Пакет предназначен только для GL.iNet Flint 2 (GL-MT6000) со стоковой прошивкой 4.11.5. Версия 0.2.0-1 проверена на ARM64-стенде. [Испытание на физическом устройстве](https://github.com/v4n700/glinet-discord-voice/blob/v0.2.0-1/docs/TRIAL.md) проводилось с 0.1.0-1.
+Пакет предназначен только для GL.iNet Flint 2 (GL-MT6000) со стоковой прошивкой 4.11.5. Версия 0.3.0-1 проверена на ARM64-стенде. [Испытание на физическом устройстве](https://github.com/v4n700/glinet-discord-voice/blob/v0.3.0-1/docs/TRIAL.md) проводилось с 0.1.0-1.
+
+## Источник для Plug-ins
+
+Этот вариант предназначен для установки и последующих обновлений через панель. Источник доступен после публикации ветки `opkg`. Нужна стоковая 4.11.5 на GL-MT6000. Если уже установлена 0.2.0-1, удалять её не требуется.
+
+### Однократная регистрация ключа
+
+Форма Manage Sources принимает имя и URL. Стоковый opkg проверяет подпись индекса по доверенным открытым ключам. У Discord Voice собственный ключ, отпечаток `d577514fcaf7afff`, SHA-256 файла `1d3ec259d57ad7b9169d825da42e560ef9da8be948800825631f8f58c7ff9225`. **Доверие действует для всего opkg**, а не только для одного пакета или адреса. Регистрируйте ключ, только если доверяете издателю. Для самостоятельной установки без изменения списка доверенных ключей используйте режим `install` ниже. Проверку подписей не отключайте.
+
+1. Скачайте и проверьте ZIP 0.3.0-1 по инструкции ниже. В PowerShell рядом с распакованным каталогом `discord-voice` укажите имя роутера с уже проверенным ключом хоста. Пароль вводите только в приглашении OpenSSH.
+2. Для регистрации ключа выполните этот блок. Установщик проверит подпись, модель, прошивку и отпечаток. Он вызовет штатный `opkg-key add`. Установка пакета и добавление URL выполняются затем в панели.
+
+```powershell
+$Router = 'router.lan'
+$Stage = '/tmp/discord-voice-' + [guid]::NewGuid().ToString('N')
+if ((Get-FileHash .\discord-voice\discord-voice.pub -Algorithm SHA256).Hash -ne '1d3ec259d57ad7b9169d825da42e560ef9da8be948800825631f8f58c7ff9225') { throw 'Не совпал ключ' }
+scp.exe -O -o StrictHostKeyChecking=yes -r .\discord-voice "root@${Router}:$Stage"
+if ($LASTEXITCODE -ne 0) { throw 'Ошибка копирования' }
+ssh.exe -o StrictHostKeyChecking=yes "root@$Router" "cd $Stage && sh setup.sh trust-source"
+if ($LASTEXITCODE -ne 0) { throw 'Регистрация ключа не подтверждена' }
+```
+
+### Добавление источника и Update
+
+1. Откройте **Applications → Plug-ins → Manage Sources**. Сохраните имеющиеся записи. В поле **Name** введите `glinet_discord_voice`. В **URL** вставьте адрес каталога без завершающего слэша.
+
+   ```text
+   https://raw.githubusercontent.com/v4n700/glinet-discord-voice/refs/heads/opkg/gl-mt6000/4.11.5/aarch64_cortex-a53
+   ```
+
+2. Нажмите **+**, затем **Apply** и **Refresh**. Обновление индексов затрагивает все источники. Проверьте поиском, что видны пакет `glinet-discord-voice` и нужная версия. Даже при ошибке подписи opkg иногда возвращает код успеха. Если пакет отсутствует, проверьте отпечаток, адрес и доступность GitHub.
+3. Нажмите **Install** или **Update** для Discord Voice. Не обновляйте заводские компоненты вместе с плагином. При смене версии текущий звонок может прерваться. Перезагрузите страницу панели, проверьте VPN → Discord Voice и при необходимости снова войдите в канал. При последующих выпусках достаточно **Refresh → Installed / Available Update → Update**. [Справка GL.iNet](https://docs.gl-inet.com/router/en/4/interface_guide/plugins/)
+4. Для полного отказа от источника удалите плагин, удалите только свою строку в Manage Sources, сохраните и обновите список. Если вы добавляли ключ только для него, повторите блок регистрации с `remove-trust` вместо `trust-source`. Команда сверяет ключ перед вызовом штатного `opkg-key remove`. Обычный Uninstall не меняет ни доверие, ни список источников.
+
+Временные файлы в RAM можно убрать командой из следующего раздела. Если регистрация прервана, её можно повторить с тем же проверенным ключом.
 
 ## Установка из ZIP с Windows
 
-1. Скачайте [архив с установщиком](https://github.com/v4n700/glinet-discord-voice/releases/download/v0.2.0-1/glinet-discord-voice-v0.2.0-1-flint2-4.11.5.zip). Сверьте SHA-256 архива со значением в [описании выпуска](https://github.com/v4n700/glinet-discord-voice/releases/tag/v0.2.0-1) командой `Get-FileHash .\glinet-discord-voice-v0.2.0-1-flint2-4.11.5.zip`. Распакуйте его и откройте PowerShell рядом с каталогом `discord-voice`.
+1. Скачайте [архив с установщиком](https://github.com/v4n700/glinet-discord-voice/releases/download/v0.3.0-1/glinet-discord-voice-v0.3.0-1-flint2-4.11.5.zip). Сверьте SHA-256 архива со значением в [описании выпуска](https://github.com/v4n700/glinet-discord-voice/releases/tag/v0.3.0-1) командой `Get-FileHash .\glinet-discord-voice-v0.3.0-1-flint2-4.11.5.zip`. Распакуйте его и откройте PowerShell рядом с каталогом `discord-voice`.
 2. Подключитесь к основной LAN. Подставьте имя или адрес роутера вместо `router.lan`. Команды используют ранее проверенный ключ SSH. При неизвестном или изменившемся ключе сначала сверьте его с устройством. Пароль вводите только в приглашении OpenSSH.
 3. Для первой установки выполните команды ниже. Установщик проверяет подпись usign и контрольные суммы, устанавливает пакет и обновляет кэш Plug-ins штатной утилитой. Ключи и источники opkg в системе не меняются.
 
@@ -22,11 +57,11 @@ ssh.exe -o StrictHostKeyChecking=yes "root@$Router" "cd $Stage && sh setup.sh in
 
 ```powershell
 if ($Stage -match '^/tmp/discord-voice-[0-9a-f]{32}$') {
-    ssh.exe -o StrictHostKeyChecking=yes "root@$Router" "cd $Stage && rm -f glinet-discord-voice_0.2.0-1_aarch64_cortex-a53.ipk glinet-discord-voice_0.2.0-1_aarch64_cortex-a53.ipk.sha256 discord-voice.pub install.sh setup.sh INSTALL.md SHA256SUMS SHA256SUMS.sig Packages Packages.gz Packages.sig versions.json versions.json.sig provenance.json provenance.json.sig && rmdir $Stage"
+    ssh.exe -o StrictHostKeyChecking=yes "root@$Router" "cd $Stage && rm -f glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk.sha256 discord-voice.pub install.sh setup.sh INSTALL.md SHA256SUMS SHA256SUMS.sig Packages Packages.gz Packages.sig versions.json versions.json.sig provenance.json provenance.json.sig && rmdir $Stage"
 }
 ```
 
-Отпечаток ключа usign `d577514fcaf7afff`. Для независимой проверки используйте [открытый ключ](https://github.com/v4n700/glinet-discord-voice/blob/v0.2.0-1/packaging/discord-voice.pub). В архиве также есть подписанные индекс пакетов, каталог версий и сведения о сборке.
+Отпечаток ключа usign `d577514fcaf7afff`. Для независимой проверки используйте [открытый ключ](https://github.com/v4n700/glinet-discord-voice/blob/v0.3.0-1/packaging/discord-voice.pub). В архиве также есть подписанные индекс пакетов, каталог версий и сведения о сборке.
 
 ## Установка из локальной сборки и проверка
 
@@ -34,7 +69,7 @@ if ($Stage -match '^/tmp/discord-voice-[0-9a-f]{32}$') {
 - Подключиться напрямую к основной LAN, сохранить второй доступ к панели и резервную копию настроек вне проекта. Не начинать во время звонка или обновления прошивки. Оставить один штатный AmneziaWG или WireGuard и положительную политику по списку доменов. Список, From, туннели, DNS, Kill Switch и ускорение ради теста не менять.
 - До изменений сверить модель, версию, свободное место в overlay и /tmp, отсутствие предыдущей установки, активной REALITY и таблиц временного прототипа. Проверить наличие хотя бы одного клиента основной LAN. Не переходить к установке при несовпадении.
 - Для сравнения до и после использовать имена таблиц nft, IPv4/IPv6 rules и маршруты, iptables/ip6tables без счётчиков, контрольные суммы сетевых настроек и доменных списков, интерфейсы AWG, процессы DNS, VPN и панели. Содержимое конфигураций, реальные адреса и секреты в проект не переносить.
-- Прямой вызов `opkg install` оставляет штатный кэш Plug-ins без новой строки до его перестроения. Использовать [локальный установщик](https://github.com/v4n700/glinet-discord-voice/blob/v0.2.0-1/tools/install.sh). Он вызывает `update_plugins_db offline`, проверяет отметку установленной версии в базе и наличие Unix-сокета. Источники пакетов, ключи подписи и настройки SSH не меняются.
+- Прямой вызов `opkg install` оставляет штатный кэш Plug-ins без новой строки до его перестроения. Использовать [локальный установщик](https://github.com/v4n700/glinet-discord-voice/blob/v0.3.0-1/tools/install.sh). Он вызывает `update_plugins_db offline`, проверяет отметку установленной версии в базе и наличие Unix-сокета. Источники пакетов, ключи подписи и настройки SSH не меняются.
 
 ### Передача из каталога исходников
 
@@ -42,7 +77,7 @@ if ($Stage -match '^/tmp/discord-voice-[0-9a-f]{32}$') {
 
 ```powershell
 $Router = 'router.lan'
-$Package = Get-Item .\dist\glinet-discord-voice_0.2.0-1_aarch64_cortex-a53.ipk
+$Package = Get-Item .\dist\glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk
 (Get-FileHash $Package.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
 (Get-FileHash .\tools\install.sh -Algorithm SHA256).Hash.ToLowerInvariant()
 ssh.exe -o StrictHostKeyChecking=yes "root@$Router" 'umask 077 && mkdir /tmp/dcv-stage'
@@ -55,9 +90,9 @@ ssh.exe -o StrictHostKeyChecking=yes "root@$Router"
 ```sh
 cd /tmp/dcv-stage
 sha256sum install.sh *.ipk
-# install.sh  2cd91ff183e36b76d6255bbe062f56990dabad600a94833f5ca40da78d279b95
-ipk=/tmp/dcv-stage/glinet-discord-voice_0.2.0-1_aarch64_cortex-a53.ipk
-sha=84b09bd141a93b333f322204b0ae150d0795f2a83915a25886e73fc21a3e5ff0
+# install.sh  9735455f3d71a09ccda02a184226c657d9e66c92810a7f13f9973d02d57b5a8e
+ipk=/tmp/dcv-stage/glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk
+sha=6feb5e61ac18a107f03b6ebf5816e94c9e65613111af9a7b9107d5dee27b9e92
 sh ./install.sh trial "$ipk" "$sha"
 ```
 

@@ -11,24 +11,46 @@ ngx = {
     } end}
 }
 local rpc=dofile(arg[1])
+local settings={enabled=true,autostart=false,allLAN=true,revision=1,devices={}}
 role="guest"
 assert(rpc.get_status({}).error=="denied")
+assert(rpc.retry({revision=1}).error=="denied")
 role="root"
 ngx.var.http_origin="https://other.test"
 assert(rpc.get_status({}).error=="denied")
+assert(rpc.retry({revision=1}).error=="denied")
 ngx.var.http_origin="https://router.test"
 ngx.var.http_sec_fetch_site="cross-site"
 assert(rpc.apply({}).error=="denied")
 ngx.var.http_sec_fetch_site=nil
+ngx.var.http_origin=nil
+assert(rpc.apply(settings).error=="denied")
+assert(rpc.retry({revision=1}).error=="denied")
 ngx.ctx.sid=""
 assert(rpc.get_status({}).error=="denied")
 ngx.ctx.sid="test"
-assert(rpc.apply({foo="x"}).error=="invalid")
 assert(sent==nil)
 assert(rpc.get_status({}).ok)
 assert(codec.decode(sent).action=="get_status")
-local settings={enabled=true,autostart=false,allLAN=true,revision=1,devices={}}
+ngx.var.http_sec_fetch_site="same-origin"
+assert(rpc.apply({foo="x"}).error=="invalid")
+assert(rpc.retry({revision=1}).ok)
+local retried=codec.decode(sent)
+assert(retried.action=="retry" and retried.revision==1 and not retried.settings)
+sent=nil
+for _,bad in ipairs({{}, {revision=-1}, {revision=1.5}, {revision="1"}, {revision=true},
+                     {revision=1,allLAN=true},settings}) do
+    assert(rpc.retry(bad).error=="invalid")
+end
+assert(sent==nil)
+ngx.var.http_sec_fetch_site=nil
+ngx.var.http_origin="https://router.test"
 assert(rpc.apply(settings).ok and sent:find('"devices":[]',1,true))
+ngx.var.scheme="http"
+ngx.var.http_host="router.test:8080"
+assert(rpc.apply(settings).error=="denied")
+ngx.var.http_origin="http://router.test:8080"
+assert(rpc.retry({revision=1}).ok)
 settings.tunnel="wg"
 assert(rpc.apply(settings).error=="invalid")
 settings.tunnel=nil
@@ -37,4 +59,4 @@ assert(rpc.apply(settings).error=="invalid")
 settings.devices={"02:00:00:00:00:02"}
 settings.allLAN=false
 assert(rpc.apply(settings).ok and codec.decode(sent).settings.devices[1]==settings.devices[1])
-print("PASS Lua root, origin, methods, schema, empty list")
+print("PASS Lua root, origin, isolated retry, methods, schema, empty list")

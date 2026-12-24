@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"slices"
 	"time"
 )
 
@@ -18,17 +17,20 @@ type Status struct {
 	Error     string   `json:"error,omitempty"`
 }
 type manager struct {
-	sys            system
-	fw             firewall
-	file, boot     string
-	status         Status
-	blocked        *Path
-	invalid, dirty bool
+	sys                    system
+	fw                     firewall
+	file, boot             string
+	status                 Status
+	blocked                *incident
+	pendingStop, stopSaved bool
+	invalid, dirty         bool
 }
 
 func (m *manager) stop(why string) {
 	m.status.Count = 0
-	if why != "path" {
+	if (why == "path" || why == "incident") && m.blocked != nil {
+		m.status.Counters = m.blocked.Counters
+	} else {
 		m.status.Counters = Counters{}
 	}
 	// Keep the incident's packet counters, never report withdrawn flows as live.
@@ -63,6 +65,19 @@ func (m *manager) tick(parent context.Context, now time.Time) {
 		m.stop("storage")
 		return
 	}
+	if m.pendingStop {
+		// Keep the warning visible to every tab until durable storage recovers.
+		if m.stopSaved {
+			if !unlinkMarker(m.runtimeFile("disabled")) {
+				m.stop("storage")
+				return
+			}
+			m.pendingStop, m.stopSaved = false, false
+		} else if !m.save(m.status.Config) {
+			m.stop("storage")
+			return
+		}
+	}
 	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
 	defer cancel()
 	cfg := m.status.Config
@@ -77,35 +92,77 @@ func (m *manager) tick(parent context.Context, now time.Time) {
 		m.stop(why)
 		return
 	}
-	if m.blocked != nil && *m.blocked == p.Path {
-		m.stop("path")
-		return
-	}
-	m.blocked = nil
-	if m.dirty {
-		m.stop("cleanup")
-		if m.dirty {
+	if m.blocked != nil {
+		if m.blocked.Path == "" {
+			m.stop("incident")
+			return
+		}
+		if m.blocked.Path == pathID(p.Path) {
+			m.stop("path")
 			return
 		}
 	}
-	// Check again between --check and commit, including the peer, route and MACs.
+	if m.dirty {
+		m.stop("cleanup")
+		if m.dirty || m.blocked != nil {
+			return
+		}
+	}
+	// New neighbors can wait one tick. Never admit a pair which was not
+	// verified twice. Re-plan once if a previously checked pair disappeared.
+	var replacement Plan
 	verify := func() string {
-		again, _, problem := m.sys.discover(ctx, cfg)
+		again, clients, problem := m.sys.discover(ctx, cfg)
+		m.status.Clients = clients
 		m.status.Interface, m.status.Protocol = again.VPN, again.Kind
 		if problem != "" {
 			return problem
 		}
-		if again.Path != p.Path || !slices.Equal(again.Members, p.Members) {
+		if again.Path != p.Path {
 			return "route"
+		}
+		current := make(map[Client]bool, len(again.Members))
+		for _, c := range again.Members {
+			current[c] = true
+		}
+		for _, c := range p.Members {
+			if !current[c] {
+				replacement = again
+				return "members"
+			}
+		}
+		// Defer clearing an old incident until the new path has actually
+		// passed both checks. Cleanup can also detect a late wrong exit.
+		if m.blocked != nil {
+			if m.blocked.Path == "" {
+				return "incident"
+			}
+			if m.blocked.Path == pathID(p.Path) {
+				return "path"
+			}
+			if !m.clearIncident() {
+				return "incident"
+			}
 		}
 		return ""
 	}
 	stats, why := m.fw.sync(ctx, p, now, verify)
+	if why == "members" {
+		p = replacement
+		stats, why = m.fw.sync(ctx, p, now, verify)
+		if why == "members" {
+			why = "route"
+		}
+	}
 	if why != "" {
 		m.dirty = true
 		if why == "path" {
-			m.blocked = &p.Path
-			m.status.Counters = stats
+			m.recordIncident(&p, stats)
+			if m.blocked.Path == "" {
+				why = "incident"
+			}
+		} else if ctx.Err() == context.DeadlineExceeded {
+			why = "timeout"
 		}
 		m.stop(why)
 		return
@@ -120,24 +177,29 @@ func (m *manager) request(ctx context.Context, data []byte) Status {
 	switch action {
 	case "get_status":
 		return m.status
-	case "apply":
+	case "apply", "retry":
 		if next.Revision != m.status.Config.Revision {
 			return Status{Error: "conflict"}
 		}
 		if !m.sys.supported() {
 			return Status{Error: "firmware"}
 		}
-		next.Revision++
-		if next.Revision == 0 || saveSettings(m.file, m.boot, next) != nil {
+		if action == "retry" {
+			if !m.status.Config.Enabled || m.blocked == nil || (m.status.Reason != "path" && m.status.Reason != "incident") {
+				return Status{Error: "conflict"}
+			}
+			if !m.clearIncident() {
+				return Status{Error: "storage"}
+			}
+			m.tick(ctx, time.Now())
+			return m.status
+		}
+		if !m.save(next) {
 			if !next.Enabled {
-				m.status.Config.Enabled = false
 				m.stop("storage")
 			}
 			return Status{Error: "storage"}
 		}
-		m.status.Config = next
-		m.invalid = false
-		m.blocked = nil
 		if !next.Enabled {
 			m.stop("off")
 		} else {

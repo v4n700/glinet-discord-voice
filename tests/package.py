@@ -8,7 +8,8 @@ import re
 import tarfile
 
 root = Path(__file__).resolve().parents[1]
-ipk, = (root/'dist').glob('*.ipk')
+version = (root/'packaging/version').read_text().strip()
+ipk = root/'dist'/f'glinet-discord-voice_{version}_aarch64_cortex-a53.ipk'
 assert hashlib.sha256(ipk.read_bytes()).hexdigest() == ipk.with_suffix('.ipk.sha256').read_text().split()[0]
 
 
@@ -29,6 +30,7 @@ def unpack(blob):
 outer = unpack(ipk.read_bytes())
 assert outer['debian-binary'][1] == b'2.0\n' and len(outer) == 3
 control = unpack(outer['control.tar.gz'][1])
+assert f'Version: {version}\n'.encode() in control['control'][1]
 assert set(control) == {'control','preinst','postinst','prerm','postrm'}
 for name, (mode, body) in control.items():
     if name != 'control':

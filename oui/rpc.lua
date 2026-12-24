@@ -1,14 +1,16 @@
 local codec = require "cjson.safe"
 local oui = require "oui.rpc"
 local endpoint = "unix:/var/run/glinet-discord-voice/panel.sock"
-local function authorized()
+local function authorized(write)
     if not ngx.ctx or type(ngx.ctx.sid) ~= "string" or #ngx.ctx.sid == 0 then return false end
     local site = ngx.var.http_sec_fetch_site
     if site and site ~= "same-origin" then return false end
     local origin = ngx.var.http_origin
+    -- HTTP panels can lack Fetch Metadata. A matching Origin on POST suffices.
+    if write and not origin and not site then return false end
     if origin then
         local scheme, host = ngx.var.scheme, ngx.var.http_host
-        if not host or (scheme ~= "http" and scheme ~= "https") then return false end
+        if not host or host == "" or (scheme ~= "http" and scheme ~= "https") then return false end
         local trim = scheme == "http" and ":80$" or ":443$"
         if origin:lower():gsub(trim, "") ~= scheme .. "://" .. host:lower():gsub(trim, "") then return false end
     end
@@ -16,8 +18,12 @@ local function authorized()
     return type(session) == "table" and session.aclgroup == "root"
 end
 
+local function revision(v)
+    return type(v) == "number" and v >= 0 and v % 1 == 0
+end
+
 local function request(action, args)
-    if not authorized() then return {error="denied"} end
+    if not authorized(action ~= "get_status") then return {error="denied"} end
     local invalid = {error="invalid"}
     if type(args) ~= "table" then return invalid end
     local input = {action=action}
@@ -26,12 +32,16 @@ local function request(action, args)
                        revision="number"}
         for k in pairs(args) do if not types[k] then return invalid end end
         for k, kind in pairs(types) do if type(args[k]) ~= kind then return invalid end end
-        if args.revision < 0 or args.revision % 1 ~= 0 or #args.devices > 128 then return invalid end
+        if not revision(args.revision) or #args.devices > 128 then return invalid end
         for k, mac in pairs(args.devices) do
             if type(k) ~= "number" or k < 1 or k > #args.devices or k % 1 ~= 0 or
                type(mac) ~= "string" or #mac ~= 17 or not mac:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") then return invalid end
         end
         input.settings = args
+    elseif action == "retry" then
+        for k in pairs(args) do if k ~= "revision" then return invalid end end
+        if not revision(args.revision) then return invalid end
+        input.revision = args.revision
     elseif next(args) then return invalid end
     local line = codec.encode(input)
     if not line or #line > 8000 then return invalid end
@@ -54,5 +64,6 @@ local function request(action, args)
 end
 return {
     get_status = function(args) return request("get_status", args) end,
+    retry = function(args) return request("retry", args) end,
     apply = function(args) return request("apply", args) end
 }

@@ -68,7 +68,7 @@ func (f *fixture) run(_ context.Context, program string, args ...string) (string
 	case "ip -4 neigh show dev br-home":
 		return f.neigh, nil
 	case `ubus -t 2 call uci get {"config":"route_policy"}`:
-		return fmt.Sprintf(`{"values":{"t":{".type":"rule","enabled":"1","via":"%s","mark":"%s","to_type":"ipset","to":"dst_net10"%s}}}`, f.vpn, f.mark, f.extra), nil
+		return fmt.Sprintf(`{"values":{"global":{".type":"policy","enabled":"1"},"t":{".type":"rule","enabled":"1","via":"%s","mark":"%s","to_type":"ipset","to":"dst_net10"%s}}}`, f.vpn, f.mark, f.extra), nil
 	case "wg show interfaces", "awg show interfaces":
 		if program == f.kind && !f.lost {
 			return f.vpn, nil
@@ -142,7 +142,7 @@ func (f *fixture) run(_ context.Context, program string, args ...string) (string
 func rig(t *testing.T) (*manager, *fixture) {
 	dir := t.TempDir()
 	f := &fixture{t: t, kind: "awg", vpn: "wgclient1", mark: "0x1000", number: "1001", neigh: "192.168.9.2 lladdr " + mac1 + " REACHABLE\n192.168.9.3 lladdr 02:00:00:00:00:03 STALE\n192.168.8.9 lladdr 02:00:00:00:00:99 REACHABLE\n192.168.9.23 lladdr 02:00:00:00:00:05 FAILED"}
-	m := &manager{sys: system{f.run, func() bool { return f.conflict }, func() bool { return true }}, file: filepath.Join(dir, "config.json"), boot: "a", fw: firewall{run: f.run, dir: dir, owner: testOwner}}
+	m := &manager{sys: system{run: f.run, conflict: func() bool { return f.conflict }, supported: func() bool { return true }}, file: filepath.Join(dir, "config.json"), boot: "a", fw: firewall{run: f.run, dir: dir, owner: testOwner}}
 	m.status.Config = Settings{Enabled: true, AllLAN: true, Devices: []string{}}
 	return m, f
 }
@@ -252,7 +252,10 @@ func TestCleanupRetry(t *testing.T) {
 }
 func TestPolicy(t *testing.T) {
 	const row = `{".type":"rule","enabled":"1","via":"wgclient1","mark":"0x1000","to_type":"ipset","to":"dst_net10"}`
-	parse := func(s string) bool { _, why := policy(`{"values":{"one":` + s + `}}`); return why == "" }
+	parse := func(s string) bool {
+		_, why := policy(`{"values":{"global":{".type":"policy","enabled":"1"},"one":` + s + `}}`)
+		return why == ""
+	}
 	for _, good := range []string{row, row[:len(row)-1] + `,"from_type":"interface","from":["lan"]}`, row + `,"default":{".type":"default","via":"novpn"}`} {
 		if !parse(good) {
 			t.Error(good)
@@ -329,7 +332,7 @@ func TestRules(t *testing.T) {
 			t.Fatal(e)
 		}
 		body := rules(p, testOwner)
-		for _, want := range []string{key + " @flows", back + " @flows", mac1 + " ip saddr 192.168.9.2", signature, "timeout 35s", "timeout 2m; size 512", "11.1.1.1", "0xffff0fff | " + mark} {
+		for _, want := range []string{key + " @flows", back + " @flows", "192.168.9.2 . " + mac1, "ip saddr . ether saddr @bindings", "delete @flows { " + key + " }", signature, "timeout 35s", "timeout 2m; size 512", "11.1.1.1", "0xffff0fff | " + mark} {
 			if !strings.Contains(body, want) {
 				t.Error(want)
 			}

@@ -1,0 +1,20 @@
+Discord Voice 0.3.0-1 | isolated ARM64 regression tests
+IPK SHA-256 6feb5e61ac18a107f03b6ebf5816e94c9e65613111af9a7b9107d5dee27b9e92
+OpenWrt 5.4.238 / nft 0.9.6 / GL-MT6000 4.11.5 userspace / QEMU, no external NIC
+VOICE_REGRESSION=1 python3 tests/lab.py
+
+PASS Lua root, origin, isolated retry, methods, schema, empty list
+PASS earlier policy takes one flow without disrupting the other
+PASS point-to-point local address excluded without breaking LAN
+PASS global policy off withdraws despite a working route, recovery after enabling
+PASS late mark change trips Other, survives procd crash and unrelated Apply, explicit retry succeeds
+PASS 128 verified neighbors, live flows retained, 129 rejected, 128 recovered
+PASS no package files, private directories, locks or services
+PASS additional files preserved, clean reinstall and removal
+PASS ARM64
+
+Samples with 128 IPv4 neighbors (no real VPN or internet traffic):
+62.15 s   "count":128,"counters":{"candidates":8,"discoveries":2,"marked":4,"sent":4,"answers":2,"other":0,"flows":2}
+67.21 s   "count":128,"counters":{"candidates":8,"discoveries":2,"marked":4,"sent":4,"answers":2,"other":0,"flows":2}
+72.41 s   "count":128,"counters":{"candidates":8,"discoveries":2,"marked":4,"sent":4,"answers":2,"other":0,"flows":2}
+77.46 s   "count":128,"counters":{"candidates":8,"discoveries":2,"marked":4,"sent":4,"answers":2,"other":0,"flows":2}

@@ -69,10 +69,17 @@ done
 [ ! -e "$guard" ] && [ ! -L "$guard" ] || fail 'A trial is pending'
 current=$(installed)
 if [ "$1" = upgrade ]; then
-    [ -n "$current" ] && opkg compare-versions "$current" '<' "$version" || fail 'Expected an older version'
+    [ -n "$current" ] && opkg compare-versions "$current" '<<' "$version" || fail 'Expected an older version'
 else
-    [ -z "$current" ] && [ ! -e "/usr/lib/opkg/info/$name.control" ] &&
-    [ ! -e "/etc/$name" ] && [ ! -e "/var/run/$name" ] || fail 'Not a clean install'
+    [ -z "$current" ] && [ ! -e "/usr/lib/opkg/info/$name.control" ] || fail 'Not a clean install'
+    for dir in "/etc/$name" "/var/run/$name"; do
+        [ ! -L "$dir" ] || fail 'Unexpected directory link'
+        [ -e "$dir" ] || continue
+        [ -d "$dir" ] && [ -f "$dir/.owned" ] && [ ! -L "$dir/.owned" ] || fail 'Unexpected private directory'
+        for item in config.json owner lock panel.sock incident disabled; do
+            [ ! -e "$dir/$item" ] && [ ! -L "$dir/$item" ] || fail 'Unexpected previous settings'
+        done
+    done
     tables=$(nft list tables)
     if printf '%s\n' "$tables" | grep -Eq '^table ip (gl_discord_voice|dcv_[0-9]+_[0-9]+)$'; then fail 'Voice table already exists'; fi
 fi

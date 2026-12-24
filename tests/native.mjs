@@ -21,7 +21,7 @@ try {
         const mac = '02:00:00:00:00:02';
         let config = { enabled:false, autostart:false, allLAN:false, devices:[], revision:0 };
         let protocol = 'awg', iface = 'wgclient1';
-        let fail = false;
+        let fail = false, fault = '', alias = 'Studio PC', clients = [{mac,ip:'192.168.9.2'}];
         const calls = [];
         await page.route('**/*',async route=>{
             const request = route.request(), url = new URL(request.url());
@@ -31,17 +31,30 @@ try {
                 const [,obj,action,args] = Array.isArray(params) ? params : [];
                 let result = {};
                 if (obj === 'ui' && action === 'get_lang') result = {lang:locale};
-                if (obj === 'clients') result = {clients:[{mac,alias:'Studio PC'},{mac:'02:00:00:00:00:03',alias:'Guest'}]};
+                if (obj === 'clients') result = {clients:[{mac,alias},{mac:'02:00:00:00:00:03',alias:'Guest'}]};
                 if (obj === object) {
                     calls.push(action);
+                    if (action !== 'get_status') {
+                        const headers = await request.allHeaders();
+                        assert.ok(headers.origin === origin || headers['sec-fetch-site'] === 'same-origin');
+                        if (headers.origin) assert.equal(headers.origin, origin);
+                        if (headers['sec-fetch-site']) assert.equal(headers['sec-fetch-site'], 'same-origin');
+                    }
                     if (action === 'apply') {
                         assert.equal(args.revision,config.revision);
                         assert.deepEqual(Object.keys(args).sort(), ['allLAN','autostart','devices','enabled','revision']);
                         config = {...args, revision:config.revision+1};
+                        if (fault === 'storage') fault = '';
+                    } else if (action === 'retry') {
+                        assert.deepEqual(args, {revision:config.revision});
+                        assert.ok(fault === 'path' || fault === 'incident');
+                        fault = '';
                     }
-                    result = {config, clients:[{mac,ip:'192.168.9.2'}], iface, protocol,
-                        state:config.enabled?(protocol?'active':'waiting'):'off', reason:protocol?'':'multiple', count:config.enabled&&protocol?1:0,
+                    const count = clients.filter(c => config.allLAN || config.devices.includes(c.mac)).length;
+                    result = {config, clients, iface, protocol,
+                        state:config.enabled?(protocol?'active':'waiting'):'off', reason:protocol?'':'multiple', count:config.enabled&&protocol?count:0,
                         counters:{flows:0,candidates:0,discoveries:0,marked:0,sent:0,answers:0,other:0}};
+                    if (fault) Object.assign(result, {state:'error', reason:fault, count:0});
                     if (fail) result = {error:'unavailable'};
                 }
                 return route.fulfill({ json:{jsonrpc:'2.0', id, result} });
@@ -81,9 +94,24 @@ try {
             await summary.getByText('wgclient1',{exact:true}).waitFor();
             assert.equal(await view.getByText('WireGuard',{exact:true}).count(),0);
             assert.equal(await view.getByText('Guest',{exact:true}).count(),0);
-            await view.getByText('Studio PC',{exact:true}).click();
             const toggles = view.getByRole('switch');
             assert.equal(await toggles.count(),2);
+            const picked = view.getByRole('radio').first(), all = view.getByRole('radio').last();
+            const pc = view.getByRole('checkbox', {name:/Studio PC/});
+            const focused = locator => locator.evaluate(el => el === document.activeElement);
+            await toggles.nth(1).press('Tab');
+            assert.ok(await focused(picked));
+            await page.keyboard.press('ArrowRight');
+            assert.ok(await focused(all) && await all.isChecked());
+            await view.getByText(/128/).waitFor();
+            await page.keyboard.press('ArrowLeft');
+            await page.keyboard.press('Tab');
+            assert.ok(await focused(pc));
+            await page.keyboard.press('Space');
+            assert.ok(await pc.isChecked());
+            await pc.press('Enter');
+            assert.ok(!await pc.isChecked());
+            await view.getByText('Studio PC',{exact:true}).click();
             await toggles.nth(1).press('Space');
             await view.getByText(locale==='ru'?'Применить':'Apply',{exact:true}).click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===1);
@@ -92,6 +120,7 @@ try {
             await toggles.first().click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===2);
             assert.ok(config.enabled);
+            await view.getByText(/Ждём подключения|Waiting for a voice/).waitFor();
             await page.evaluate(()=>document.fonts.ready.then(()=>undefined));
             await page.waitForTimeout(300);
             await view.screenshot({path:'work/ui/'+locale+'-'+width+'.png'});
@@ -115,13 +144,74 @@ try {
             protocol='awg'; iface='wgclient1';
             await refresh();
             await summary.getByText('AmneziaWG',{exact:true}).waitFor();
+            alias = 'StudioPC'.repeat(10);
+            clients = Array.from({length:35}, (_,i) => ({
+                mac:'02:00:00:00:00:'+(i+2).toString(16).padStart(2,'0'), ip:'192.168.9.'+(i+2),
+            }));
+            clients.push({mac,ip:'192.168.9.42'});
+            await refresh();
+            await page.evaluate(()=>window.suite.$refs.page.loadNames());
+            await view.getByText(alias,{exact:true}).waitFor();
+            await view.getByRole('checkbox',{name:/192\.168\.9\.2, 192\.168\.9\.42/}).waitFor();
+            assert.equal(await view.getByRole('checkbox').count(),35);
+            assert.equal(await summary.locator('dd').nth(2).innerText(),'2');
+            const overflow = await view.locator('.dv-devices, .dv-device, .dv-device > *')
+                .evaluateAll(nodes => nodes.filter(el => el.scrollWidth > el.clientWidth+1).map(el=>el.className));
+            assert.deepEqual(overflow,[]);
+            await view.screenshot({path:'work/ui/long-'+locale+'-'+width+'.png'});
+            const full = Array.from({length:129}, (_,i) => ({
+                mac:'02:00:00:00:00:'+(i+2).toString(16).padStart(2,'0'), ip:'192.168.9.'+(i+2),
+            }));
+            clients = full;
+            await refresh();
+            await page.evaluate(macs => { window.suite.$refs.page.form.devices = macs; }, full.slice(0,128).map(c=>c.mac));
+            const last = view.getByRole('checkbox').last();
+            assert.ok(await last.isDisabled());
+            await view.getByRole('checkbox').nth(1).press('Space');
+            assert.ok(await last.isEnabled());
+            await view.getByRole('button',{name:locale==='ru'?'Отменить':'Cancel'}).click();
+            assert.ok(!await page.evaluate(()=>window.suite.$refs.page.dirty));
+            await all.click();
+            assert.ok(!config.allLAN && await all.isChecked());
+            const retry = view.getByRole('button',{name:locale==='ru'?'Повторить':'Retry'});
+            for (const reason of ['path','incident']) {
+                fault = reason;
+                await refresh();
+                await retry.waitFor();
+                await view.getByText(/Черновик останется|leaves the draft/).waitFor();
+                assert.match(await view.locator('.dv-saved').innerText(),/1$/);
+                if (reason === 'path') {
+                    await view.locator('.gl-toggle-wrapper .show-transition').waitFor({state:'detached'});
+                    await view.screenshot({path:'work/ui/retry-'+locale+'-'+width+'.png'});
+                }
+                await retry.click();
+                await retry.waitFor({state:'hidden'});
+                assert.equal(config.revision,2);
+                assert.deepEqual(config.devices,[mac]);
+                assert.ok(!config.allLAN && await all.isChecked());
+                assert.ok(await page.evaluate(()=>window.suite.$refs.page.dirty));
+            }
+            fault = 'timeout';
+            await refresh();
+            await view.getByText(/Не хватило времени|Route checks timed out/).waitFor();
+            assert.equal(await retry.count(),0);
+            fault = '';
             await toggles.first().press('Enter');
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===3);
-            assert.ok(!config.enabled && config.autostart);
-            await view.getByText(locale==='ru'?'Вся основная LAN':'Entire main LAN',{exact:true}).click();
+            assert.ok(!config.enabled && config.autostart && !config.allLAN);
+            await all.click();
+            await view.getByText(/При включении|Turning on voice routing/).waitFor();
             await view.getByText(locale==='ru'?'Применить':'Apply',{exact:true}).click();
             await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===4);
             assert.ok(config.allLAN && !config.devices.length);
+            fault='storage';
+            await refresh();
+            await view.getByRole('alert').waitFor();
+            // Stock gl-button ignores another click on the same instance for 200 ms.
+            await page.waitForTimeout(250);
+            await view.getByText(locale==='ru'?'Применить':'Apply',{exact:true}).click();
+            await page.waitForFunction(()=>window.suite.$refs.page.status.config.revision===5);
+            assert.ok(!config.enabled && config.allLAN);
             fail=true;
             await page.evaluate(()=>window.suite.$refs.page.refresh());
             await view.getByRole('alert').waitFor();
@@ -131,7 +221,8 @@ try {
             await page.evaluate(()=>window.suite.$destroy());
             assert.equal(await page.locator('link[href*="glinet-discord-voice"]').count(),0);
             assert.deepEqual(errors,[]);
-            assert.equal(calls.filter(x=>x==='apply').length,4);
+            assert.equal(calls.filter(x=>x==='apply').length,5);
+            assert.equal(calls.filter(x=>x==='retry').length,2);
             console.log('PASS OUI',version,locale,theme,geometry);
         } catch(e) {
             console.error(errors, calls, (await page.locator('body').innerText()).slice(-800));

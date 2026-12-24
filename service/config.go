@@ -119,8 +119,19 @@ func decodeRequest(data []byte) (string, Settings) {
 	var in struct {
 		Action   string          `json:"action"`
 		Settings json.RawMessage `json:"settings"`
+		Revision json.RawMessage `json:"revision"`
 	}
 	if !strict(data, &in) {
+		return "", Settings{}
+	}
+	if in.Action == "retry" && in.Settings == nil {
+		var revision uint64
+		if !strict(in.Revision, &revision) || revision == 0 {
+			return "", Settings{}
+		}
+		return in.Action, Settings{Revision: revision}
+	}
+	if in.Revision != nil {
 		return "", Settings{}
 	}
 	if in.Action == "get_status" && in.Settings == nil {

@@ -95,7 +95,7 @@ Description: Discord Voice routing for GL.iNet Flint 2 firmware 4.11.5
 
 if __name__ == '__main__':
     cli = argparse.ArgumentParser()
-    cli.add_argument('--version', default='0.2.0-1')
+    cli.add_argument('--version', default=(ROOT/'packaging/version').read_text().strip())
     cli.add_argument('--out', type=Path, default=ROOT/'dist')
     args = cli.parse_args()
     build(args.version, args.out)

@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -24,6 +23,9 @@ func execute(ctx context.Context, name string, args ...string) (string, error) {
 	c := exec.CommandContext(ctx, name, args...)
 	c.Env = []string{"PATH=/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	out, err := c.Output()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
 	return string(out), err
 }
 func compatible() bool {
@@ -121,8 +123,11 @@ func start(cleanup bool) bool {
 	if fw.recoverFiles() != nil {
 		return false
 	}
+	m := manager{sys: system{run: execute, conflict: reality, supported: compatible, routes: verifyLinuxRoutes}, file: stateDir + "/config.json", boot: readText("/proc/sys/kernel/random/boot_id"), fw: fw}
+	m.restoreIncident()
+	m.fw.beforeRemove = m.recordIncident
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	why := fw.remove(ctx)
+	why := m.fw.remove(ctx)
 	cancel()
 	if cleanup {
 		_ = os.Remove(socketPath)
@@ -131,26 +136,26 @@ func start(cleanup bool) bool {
 	if !compatible() || !private(stateDir) {
 		return false
 	}
-	if !tag.MatchString(fw.owner) {
+	if !tag.MatchString(m.fw.owner) {
 		var token [16]byte
 		if _, e := rand.Read(token[:]); e != nil {
 			return false
 		}
-		fw.owner = "owner_" + hex.EncodeToString(token[:])
-		if writePrivate(runDir+"/owner", []byte(fw.owner)) != nil {
+		m.fw.owner = "owner_" + hex.EncodeToString(token[:])
+		if writePrivate(runDir+"/owner", []byte(m.fw.owner)) != nil {
 			return false
 		}
 	}
-	m := manager{sys: system{execute, reality, compatible}, file: stateDir + "/config.json", boot: readText("/proc/sys/kernel/random/boot_id"), fw: fw, dirty: why != ""}
+	m.dirty = why != ""
 	if m.boot == "" {
 		return false
 	}
 	settings, err := loadSettings(m.file, m.boot)
 	m.status.Config = settings
 	m.invalid = err != nil
-	writes, _ := filepath.Glob(stateDir + "/.write-*")
-	for _, file := range writes {
-		_ = os.Remove(file)
+	m.restoreStop()
+	if recoverTemps(stateDir, false) != nil {
+		return false
 	}
 	ctx, cancel = signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer cancel()

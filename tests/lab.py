@@ -10,6 +10,13 @@ from prepare import modules, verify
 
 ROOT = WORK.parent
 VM = WORK / 'vm'
+version = (ROOT/'packaging/version').read_text().strip()
+upgrade_version = version.split('-')[0] + '-' + str(int(version.split('-')[1])+1)
+feed = os.environ.get('VOICE_FEED')
+bundle = os.environ.get('VOICE_BUNDLE')
+regression = os.environ.get('VOICE_REGRESSION')
+if sum(map(bool,(feed,bundle,regression)))>1:
+    raise ValueError('Run the feed, regression and ZIP checks separately')
 image = bytearray()
 files = {}
 stock = Stock()
@@ -55,7 +62,9 @@ for artifact in modules():
 add('/etc/opkg.conf', b'dest root /\nlists_dir ext /var/opkg-lists\narch all 1\narch aarch64_cortex-a53 10\n')
 add('/etc/hotplug.d',mode=0o40755)
 add('/lab.cpio.marker')
-add('/etc/config/route_policy',stock.get('/etc/config/route_policy')[1]+b"""
+base_policy = stock.get('/etc/config/route_policy')[1]
+assert b"option enabled '0'" in base_policy
+add('/etc/config/route_policy',base_policy.replace(b"option enabled '0'",b"option enabled '1'",1)+b"""
 config rule 'voicefixture'
     option via 'wgclient1'
     option mark '0x1000'
@@ -71,19 +80,27 @@ add('/rpc-test.lua',(ROOT/'tests/rpc.lua').read_bytes())
 if os.environ.get('LONG_TEST'):
     add('/long-test')
 add('/init', (ROOT/'tests/lab.sh').read_bytes())
-upgrade, = (WORK/'upgrade').glob('*.ipk')
-add('/tmp/upgrade.ipk', upgrade.read_bytes())
+if regression:
+    add('/regression.sh',(ROOT/'tests/regression.sh').read_bytes())
+if not feed and not bundle and not regression:
+    upgrade = WORK/'upgrade'/f'glinet-discord-voice_{upgrade_version}_aarch64_cortex-a53.ipk'
+    add('/tmp/upgrade.ipk', upgrade.read_bytes())
 if os.environ.get('PREVIOUS_IPK'):
     add('/tmp/previous.ipk', Path(os.environ['PREVIOUS_IPK']).read_bytes())
 add('/usr/bin/wg', b'#!/bin/sh\nif [ -e /tmp/wg-mode ]; then echo wgclient1; fi\n')
 add('/usr/bin/awg', b'#!/bin/sh\nif [ ! -e /tmp/wg-mode ] || [ -e /tmp/both ]; then echo wgclient1; fi\n')
 add('/usr/bin/ubus', (ROOT/'tests/lab-ubus.sh').read_bytes())
-package, = (ROOT/'dist').glob('*.ipk')
-add('/tmp/test.ipk', package.read_bytes())
-bundle = os.environ.get('VOICE_BUNDLE')
+if feed:
+    from feed import prepare_feed
+    prepare_feed(stock, files, add, Path(feed))
+else:
+    package = ROOT/'dist'/f'glinet-discord-voice_{version}_aarch64_cortex-a53.ipk'
+    add('/tmp/test.ipk', package.read_bytes())
 if bundle:
-    m, body = stock.get('/usr/bin/usign')
-    add('/usr/bin/usign', body, m)
+    for path in ('/usr/bin/usign','/usr/sbin/opkg-key'):
+        m,body=stock.get(path)
+        add(path,body,m)
+    files['/etc/opkg.conf']=stock.get('/etc/opkg.conf')
     with zipfile.ZipFile(bundle) as archive:
         for item in archive.namelist():
             if not re.fullmatch(r'discord-voice/[a-zA-Z0-9][a-zA-Z0-9_.-]*', item):
@@ -98,15 +115,16 @@ for index, (name, (mode, data)) in enumerate([*files.items(), ('TRAILER!!!',(0,b
     image.extend(bytes(-len(image)%4))
     image.extend(data)
     image.extend(bytes(-len(image)%4))
-initrd = VM / 'lab.cpio'
+kind = 'feed' if feed else 'bundle' if bundle else 'regression' if regression else 'run'
+initrd = VM / ('lab.cpio' if kind=='run' else kind+'.cpio')
 initrd.write_bytes(image)
 qemu = os.environ.get('QEMU', str(WORK/'qemu/qemu-system-aarch64.exe'))
 command = [qemu, '-M','virt','-cpu','cortex-a53','-m','384','-nic','none','-nodefaults',
            '-display','none','-serial','stdio','-no-reboot','-kernel',str(VM/'openwrt-21.02.7-armvirt-64-Image'),
            '-initrd',str(initrd),'-append','console=ttyAMA0 rdinit=/init panic=1 quiet']
-logfile = VM / ('bundle.log' if bundle else 'run.log')
+logfile = VM / (kind+'.log')
 with logfile.open('wb') as log:
-    subprocess.run(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,timeout=385,check=True)
+    subprocess.run(command, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,timeout=450,check=True)
 out=logfile.read_text(errors='replace')
 print(out[-4500:])
 if 'PASS ARM64' not in out or (bundle and 'PASS signed release' not in out):

@@ -31,8 +31,19 @@
 @media (max-width: 759px) {
     .dv-page .dv-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
-.dv-page .dv-devices { max-height: 255px; overflow: auto; }
-.dv-page .dv-device { display: grid; gap: 3px; white-space: normal; }
+.dv-page .dv-devices { min-width: 0; max-height: 255px; overflow: auto; }
+.dv-page .dv-devices [role="checkbox"], .dv-page .dv-devices .checkbox-label { min-width: 0; }
+.dv-page .dv-device {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.dv-page [role="radio"]:focus-visible, .dv-page [role="checkbox"]:focus-visible, .dv-page [role="switch"]:focus-visible {
+    outline: 2px solid var(--text-regular);
+    outline-offset: -2px;
+}
 .dv-page .dv-state { font-weight: 600; }
 .dv-page .dv-error, .dv-page .dv-alert { color: var(--error); }
 .dv-page .dv-active::before, .dv-page .dv-waiting::before {

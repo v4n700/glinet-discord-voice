@@ -2,21 +2,40 @@
 set -eu
 [ "${IPKG_INSTROOT:-/}" = / ] || exit 0
 [ "${1:-}" = remove ] && [ "${PKG_UPGRADE:-}" != 1 ] || exit 0
+failed=0
+remove_files() {
+    rm -f "$@" || failed=1
+}
 for dir in /etc/glinet-discord-voice /var/run/glinet-discord-voice; do
     [ -d "$dir" ] || continue
-    [ ! -L "$dir" ] && [ -f "$dir/.owned" ] && [ ! -L "$dir/.owned" ] || exit 1
+    if [ -L "$dir" ] || [ ! -f "$dir/.owned" ] || [ -L "$dir/.owned" ]; then
+        echo "Discord Voice: preserving unowned directory $dir" >&2
+        continue
+    fi
     case "$dir" in
-        /etc/*) rm -f "$dir/config.json" ;;
-        /var/*) rm -f "$dir/panel.sock" "$dir/lock" "$dir/owner" "$dir"/batch-* ;;
+        /etc/*) remove_files "$dir/config.json" ;;
+        /var/*) remove_files "$dir/panel.sock" "$dir/lock" "$dir/owner" "$dir/incident" "$dir/disabled" ;;
     esac
-    rm -f "$dir"/.write-* "$dir/.owned"
-    rmdir "$dir"
+    for file in "$dir"/.write-* "$dir"/batch-*; do
+        [ -f "$file" ] && [ ! -L "$file" ] || continue
+        case "$file" in /etc/*/batch-*) continue ;; esac
+        suffix=${file##*/}; suffix=${suffix#*-}
+        case "$suffix" in ''|*[!0-9]*|???????????*) continue ;; esac
+        remove_files "$file"
+    done
+    if [ "$(ls -A "$dir")" = .owned ]; then
+        remove_files "$dir/.owned"
+        rmdir "$dir" || echo "Discord Voice: could not remove $dir" >&2
+    else
+        echo "Discord Voice: preserving extra files in $dir" >&2
+    fi
 done
-rm -f /var/lock/procd_glinet-discord-voice.lock
+remove_files /var/lock/procd_glinet-discord-voice.lock
 # Stock opkg removes the files but leaves these two leaf directories.
 # Never follow a symlink or remove anything another package has put there.
 for dir in /usr/libexec/glinet-discord-voice /usr/share/licenses/glinet-discord-voice; do
     [ -d "$dir" ] && [ ! -L "$dir" ] || continue
-    entries=$(ls -A "$dir")
-    if [ -z "$entries" ]; then rmdir "$dir"; fi
+    entries=$(ls -A "$dir") || { failed=1; continue; }
+    if [ -z "$entries" ]; then rmdir "$dir" || failed=1; fi
 done
+exit "$failed"
