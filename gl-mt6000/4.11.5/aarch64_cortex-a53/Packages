@@ -1,0 +1,12 @@
+Package: glinet-discord-voice
+Version: 0.3.0-1
+Architecture: aarch64_cortex-a53
+Depends: gl-oui-rpc, ip-full, nftables-nojson, amneziawg-tools, wireguard-tools, rpcd
+Section: net
+Installed-Size: 1440482
+Filename: glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk
+Size: 1439667
+SHA256sum: 6feb5e61ac18a107f03b6ebf5816e94c9e65613111af9a7b9107d5dee27b9e92
+Description: Discord Voice routing for GL.iNet Flint 2 firmware 4.11.5
+ Recognize IPv4 Discord voice discovery on the main LAN and use an existing VPN.
+

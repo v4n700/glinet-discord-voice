@@ -1,0 +1,11 @@
+{
+  "feed": "https://raw.githubusercontent.com/v4n700/glinet-discord-voice/refs/heads/opkg/gl-mt6000/4.11.5/aarch64_cortex-a53",
+  "versions": [
+    {
+      "packages_sha256": "b54816c13f2d148b6898332db6550b06f692b23f072969e15bc8a5a7ac679df5",
+      "provenance_sha256": "bb274a7a982d016dc1cb8dd22765f720d7a67d6cdda40634fdf150fbf3f8771d",
+      "url": "https://github.com/v4n700/glinet-discord-voice/releases/download/v0.3.0-1/",
+      "version": "0.3.0-1"
+    }
+  ]
+}
