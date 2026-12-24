@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_INSTROOT:-/}" = / ] || exit 0
+umask 077
+for dir in /etc/glinet-discord-voice /var/run/glinet-discord-voice; do
+    [ ! -L "$dir" ] || exit 1
+    if [ ! -e "$dir" ]; then
+        mkdir "$dir"
+        : > "$dir/.owned"
+    fi
+    [ -f "$dir/.owned" ] && [ ! -L "$dir/.owned" ] || exit 1
+    chmod 0700 "$dir"
+done
+init=/etc/init.d/glinet-discord-voice
+"$init" enable
+"$init" start

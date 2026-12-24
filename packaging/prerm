@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_INSTROOT:-/}" = / ] || exit 0
+init=/etc/init.d/glinet-discord-voice
+if [ -x "$init" ]; then
+    # "running" is false between a crash and procd's scheduled respawn.
+    registered=$(ubus -t 3 call service list '{"name":"glinet-discord-voice"}')
+    if printf '%s\n' "$registered" | grep -q '"glinet-discord-voice"'; then
+        "$init" stop
+    fi
+    /usr/libexec/glinet-discord-voice/manager cleanup || {
+        echo 'Discord Voice could not confirm cleanup. Retry removal.' >&2
+        exit 1
+    }
+    if [ "${1:-}" = remove ] && [ "${PKG_UPGRADE:-}" != 1 ]; then
+        "$init" disable
+    fi
+fi

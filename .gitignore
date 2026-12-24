@@ -1,0 +1,16 @@
+/work/
+/local/
+/out/
+/dist/
+/node_modules/
+/START.md
+/AGENTS.md
+*.log
+*.pcap
+*.pcapng
+*.key
+*.dpapi
+.env
+.env.*
+__pycache__/
+*.pyc

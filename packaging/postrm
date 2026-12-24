@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_INSTROOT:-/}" = / ] || exit 0
+[ "${1:-}" = remove ] && [ "${PKG_UPGRADE:-}" != 1 ] || exit 0
+for dir in /etc/glinet-discord-voice /var/run/glinet-discord-voice; do
+    [ -d "$dir" ] || continue
+    [ ! -L "$dir" ] && [ -f "$dir/.owned" ] && [ ! -L "$dir/.owned" ] || exit 1
+    case "$dir" in
+        /etc/*) rm -f "$dir/config.json" ;;
+        /var/*) rm -f "$dir/panel.sock" "$dir/lock" "$dir/owner" "$dir"/batch-* ;;
+    esac
+    rm -f "$dir"/.write-* "$dir/.owned"
+    rmdir "$dir"
+done
+rm -f /var/lock/procd_glinet-discord-voice.lock
+# Stock opkg removes the files but leaves these two leaf directories.
+# Never follow a symlink or remove anything another package has put there.
+for dir in /usr/libexec/glinet-discord-voice /usr/share/licenses/glinet-discord-voice; do
+    [ -d "$dir" ] && [ ! -L "$dir" ] || continue
+    entries=$(ls -A "$dir")
+    if [ -z "$entries" ]; then rmdir "$dir"; fi
+done

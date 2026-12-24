@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+[ "${IPKG_INSTROOT:-/}" = / ] || exit 0
+[ "$(uname -m)" = aarch64 ] &&
+[ "$(cat /tmp/sysinfo/model)" = 'GL.iNet GL-MT6000' ] &&
+[ "$(cat /etc/glversion)" = 4.11.5 ] &&
+grep -qx "DISTRIB_TARGET='mediatek/mt7986'" /etc/openwrt_release &&
+grep -qx "DISTRIB_ARCH='aarch64_cortex-a53'" /etc/openwrt_release ||
+{ echo 'Discord Voice requires stock GL-MT6000 4.11.5.' >&2; exit 1; }
+for name in ip ubus nft awg wg; do command -v "$name" >/dev/null || exit 1; done
+for dir in /etc/glinet-discord-voice /var/run/glinet-discord-voice; do
+    [ ! -L "$dir" ] || exit 1
+    if [ -e "$dir" ]; then
+        [ -d "$dir" ] && [ -f "$dir/.owned" ] && [ ! -L "$dir/.owned" ] || exit 1
+    fi
+done
