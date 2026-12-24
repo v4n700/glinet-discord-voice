@@ -1,16 +1,16 @@
 {
   "artifacts": {
-    "INSTALL.md": "d47c6db133b3edb61e6543e3b0feaad65d12b118fc4cfad17c6702e8c84f5950",
-    "Packages": "b54816c13f2d148b6898332db6550b06f692b23f072969e15bc8a5a7ac679df5",
-    "Packages.gz": "5bca260a943d1bec9ddc1d641749bba98e797492860c7a66e44b62d14eae63f8",
+    "INSTALL.md": "67be8452947475c7b083a6ff8bf6ef842b9e2ddb9f7dcd73c29511fd151b83fa",
+    "Packages": "97d716407be62e84ccd94e1488b091f0c3b41c51a61bb96c4d2c187d2e5fba83",
+    "Packages.gz": "ab217f2bc9b0071ef23b585935bdab35f8dc765271cfd8431070220b317df6d0",
     "discord-voice.pub": "1d3ec259d57ad7b9169d825da42e560ef9da8be948800825631f8f58c7ff9225",
-    "glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk": "6feb5e61ac18a107f03b6ebf5816e94c9e65613111af9a7b9107d5dee27b9e92",
-    "glinet-discord-voice_0.3.0-1_aarch64_cortex-a53.ipk.sha256": "93697b43e94d2035860874c16417c25a0524ef32885908d7f570fbdf57b17ff0",
+    "glinet-discord-voice_0.4.0-1_aarch64_cortex-a53.ipk": "59c7b691fe5b1da69ed1e20f6d3a122a3febd9a126b4694fd27df1c6d14702ef",
+    "glinet-discord-voice_0.4.0-1_aarch64_cortex-a53.ipk.sha256": "4fe485b628f3fd5b9dbeab4f1d0bcdb762b3adaf1a91a3544ab0448bdc7a38a8",
     "install.sh": "9735455f3d71a09ccda02a184226c657d9e66c92810a7f13f9973d02d57b5a8e",
     "setup.sh": "478a065b41cb09ded4540c72860e9f0cbb024cf330674116c4baf29cce8d8908"
   },
-  "commit": "855cc610a972405dbffb25f7d63c13a2a0a11f01",
-  "manager_sha256": "6b3069245b3137ee40c70fea4f30ddd19e9ccedddfc35540839523ba4582ed3f",
-  "tag": "v0.3.0-1",
+  "commit": "05a618a62aebf02f8dae9e834b8cf89562f9763a",
+  "manager_sha256": "57475a2bb0c537bd2f7cfdd3733251b3ec4d713a76b76d524d234c5f733b3cd7",
+  "tag": "v0.4.0-1",
   "target": "GL-MT6000 4.11.5"
 }
